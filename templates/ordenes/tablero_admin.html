@@ -1,0 +1,171 @@
+{% extends 'base.html' %}
+{% block title %}Tablero Kanban - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <!-- Barra superior: Resumen y Alerta de Insumos -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div>
+            <span class="text-xs uppercase tracking-wider text-indigo-400 font-bold">Control Operativo</span>
+            <h1 class="text-2xl font-black text-white">Tablero Kanban de Producción</h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            {% if alertas_abiertas.count > 0 %}
+            <a href="{% url 'panel_alertas' %}"
+                class="touch-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm animate-pulse">
+                ! {{ alertas_abiertas.count }} Alerta{{ alertas_abiertas.count|pluralize }} de Insumos
+            </a>
+            {% else %}
+            <a href="{% url 'panel_alertas' %}"
+                class="touch-btn inline-flex items-center px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm border border-slate-700">
+                Sin alertas activas
+            </a>
+            {% endif %}
+
+            {% if user.rol == 'ADMIN' %}
+            <button type="button" onclick="document.getElementById('form-nueva-orden').classList.toggle('hidden')"
+                class="touch-btn px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg">
+                + Nueva Orden
+            </button>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Formulario desplegable para crear Orden desde Plantilla (Solo Admin) -->
+    {% if user.rol == 'ADMIN' %}
+    <div id="form-nueva-orden" class="hidden bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 shadow-xl">
+        <h2 class="text-lg font-bold text-white mb-4">Iniciar Orden desde Plantilla de Ruta</h2>
+        <form method="post" action="{% url 'crear_orden' %}" enctype="multipart/form-data" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {% csrf_token %}
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Plantilla Productiva *</label>
+                <select name="plantilla_id" required
+                    class="w-full px-3 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm">
+                    <option value="">Selecciona una ruta...</option>
+                    {% for p in plantillas %}
+                    <option value="{{ p.id }}">{{ p.nombre_rubro }} ({{ p.etapas.count }} etapas)</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Descripción del Trabajo (sin datos personales) *</label>
+                <input type="text" name="descripcion" required maxlength="200"
+                    placeholder="ej. Poleras Deportivas Colegio Norte (40 u.)"
+                    class="w-full px-3 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm">
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Especificaciones Técnicas (medidas, tela, colores)</label>
+                <textarea name="especificaciones" rows="2"
+                    placeholder="ej. Tela Dryfit blanca, tallas M y L..."
+                    class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm"></textarea>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Archivo de Diseño Inicial (JPG, PNG o PDF · máx. 5 MB)</label>
+                <input type="file" name="archivo_diseno" accept=".jpg,.jpeg,.png,.pdf"
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-300 text-sm file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white file:font-semibold">
+            </div>
+
+            <div class="md:col-span-2 flex justify-end gap-2">
+                <button type="button" onclick="document.getElementById('form-nueva-orden').classList.add('hidden')"
+                    class="touch-btn px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm">
+                    Cancelar
+                </button>
+                <button type="submit"
+                    class="touch-btn px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
+                    Crear Orden de Trabajo
+                </button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    <!-- Columnas Kanban horizontales (deslizables en móvil) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        {% for titulo, ordenes_col in columnas_kanban %}
+        <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3 flex flex-col">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+                <h2 class="text-xs font-black uppercase tracking-wider
+                    {% if titulo == 'Por Aprobar Diseño' %}text-red-400
+                    {% elif titulo == 'Terminadas' %}text-emerald-400
+                    {% else %}text-indigo-400{% endif %}">
+                    {{ titulo }}
+                </h2>
+                <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 text-xs font-bold">
+                    {{ ordenes_col|length }}
+                </span>
+            </div>
+
+            <div class="space-y-3 flex-1">
+                {% for orden in ordenes_col %}
+                <div class="bg-slate-950 border border-slate-800 hover:border-indigo-500/60 rounded-xl p-3 shadow transition">
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                        <span class="font-mono text-xs font-bold text-indigo-300">{{ orden.codigo_orden }}</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold
+                            {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500/20 text-emerald-300
+                            {% elif orden.diseno_aprobado %}bg-cyan-500/20 text-cyan-300
+                            {% else %}bg-red-500/20 text-red-300{% endif %}">
+                            {% if orden.estado_general == 'TERMINADA' %}Lista
+                            {% elif orden.diseno_aprobado %}{{ orden.porcentaje_avance }}%
+                            {% else %}Sin Aprobar{% endif %}
+                        </span>
+                    </div>
+
+                    <a href="{% url 'detalle_orden' orden.id %}" class="block font-bold text-sm text-white hover:text-indigo-300 leading-snug mb-1">
+                        {{ orden.descripcion }}
+                    </a>
+
+                    <p class="text-[11px] text-slate-400 mb-3">
+                        {{ orden.plantilla.nombre_rubro }}<br>
+                        <span class="text-slate-300">{{ orden.etapa_actual.nombre_etapa }}</span>
+                    </p>
+
+                    <div class="flex flex-col gap-1.5">
+                        <a href="{% url 'detalle_orden' orden.id %}"
+                            class="text-center py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">
+                            Ver / Archivos ({{ orden.archivos_diseno.count }})
+                        </a>
+
+                        {% if not orden.diseno_aprobado and user.rol == 'ADMIN' %}
+                        <form method="post" action="{% url 'aprobar_diseno' orden.id %}">
+                            {% csrf_token %}
+                            <button type="submit"
+                                class="w-full py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+                                Aprobar Diseño
+                            </button>
+                        </form>
+                        {% endif %}
+
+                        {% if orden.diseno_aprobado and orden.estado_general != 'TERMINADA' %}
+                        <form method="post" action="{% url 'avanzar_etapa' orden.id %}">
+                            {% csrf_token %}
+                            <button type="submit"
+                                class="w-full py-2 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">
+                                Avanzar Etapa →
+                            </button>
+                        </form>
+                        {% endif %}
+
+                        {% if user.rol == 'ADMIN' and orden.etapa_actual.orden_secuencia > 1 %}
+                        <form method="post" action="{% url 'revertir_etapa' orden.id %}">
+                            {% csrf_token %}
+                            <button type="submit"
+                                class="w-full py-1.5 px-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-500 text-amber-400 text-[11px] font-semibold">
+                                ← Revertir Etapa
+                            </button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-600 text-center py-6">Sin órdenes</p>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

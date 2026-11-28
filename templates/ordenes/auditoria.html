@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block title %}Auditoría de Estados - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-cyan-400 font-bold">Solo Administrador · Registro Inmutable</span>
+        <h1 class="text-2xl font-black text-white">Bitácora Global de Trazabilidad</h1>
+        <p class="text-xs text-slate-400 mt-1">
+            Uso exclusivo para trazabilidad operativa y continuidad productiva (Ley N° 19.628). Los registros no pueden alterarse ni eliminarse.
+        </p>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+        <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                    <th class="py-3 pr-4">ID Log</th>
+                    <th class="py-3 pr-4">Fecha y Hora</th>
+                    <th class="py-3 pr-4">Orden</th>
+                    <th class="py-3 pr-4">Usuario</th>
+                    <th class="py-3 pr-4">Acción</th>
+                    <th class="py-3 pr-4">Transición</th>
+                    <th class="py-3">Observación</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70">
+                {% for log in logs %}
+                <tr class="hover:bg-slate-800/40">
+                    <td class="py-3 pr-4 font-mono text-slate-500">#{{ log.id_log }}</td>
+                    <td class="py-3 pr-4 font-mono whitespace-nowrap">{{ log.fecha_hora|date:"d/m/Y H:i:s" }}</td>
+                    <td class="py-3 pr-4 font-mono font-bold text-indigo-300">
+                        <a href="{% url 'detalle_orden' log.orden.id %}" class="hover:underline">{{ log.orden.codigo_orden }}</a>
+                    </td>
+                    <td class="py-3 pr-4">{{ log.usuario.username }}</td>
+                    <td class="py-3 pr-4 font-bold text-cyan-300">{{ log.accion }}</td>
+                    <td class="py-3 pr-4 text-xs">
+                        {% if log.etapa_origen %}{{ log.etapa_origen.nombre_etapa }} → {% endif %}
+                        <strong>{{ log.etapa_destino.nombre_etapa }}</strong>
+                    </td>
+                    <td class="py-3 text-slate-400 text-xs">{{ log.observacion }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="py-6 text-center text-slate-500">Aún no hay registros en la bitácora.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

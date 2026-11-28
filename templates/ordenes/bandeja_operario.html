@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% block title %}Bandeja {{ area_nombre }} - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="max-w-xl mx-auto pb-24">
+    <!-- Encabezado de Área -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-5 flex items-center justify-between">
+        <div>
+            <span class="text-xs uppercase tracking-wider text-indigo-400 font-bold">Bandeja de Taller</span>
+            <h1 class="text-2xl font-black text-white">{{ area_nombre }}</h1>
+        </div>
+        <div class="text-right">
+            <span class="text-2xl font-black text-emerald-400">{{ ordenes_listas.count }}</span>
+            <span class="block text-[11px] text-slate-400">Listas</span>
+        </div>
+    </div>
+
+    <!-- Sección 1: Órdenes Listas para Manufactura (Diseño Aprobado) -->
+    <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-3">
+        Listas para trabajar ({{ ordenes_listas.count }})
+    </h2>
+
+    <div class="space-y-4 mb-8">
+        {% for orden in ordenes_listas %}
+        <div class="bg-slate-900 border-l-4 border-emerald-500 border-y border-r border-slate-800 rounded-2xl p-4 shadow-lg">
+            <div class="flex items-start justify-between gap-2 mb-2">
+                <div>
+                    <span class="inline-block px-2.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 font-mono text-xs font-bold">
+                        {{ orden.codigo_orden }}
+                    </span>
+                    <h3 class="text-lg font-bold text-white mt-1">{{ orden.descripcion }}</h3>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold shrink-0">
+                    Diseño Aprobado
+                </span>
+            </div>
+
+            <p class="text-xs text-slate-400 mb-3">
+                Ruta: <strong class="text-slate-200">{{ orden.plantilla.nombre_rubro }}</strong> ·
+                Etapa actual: <strong class="text-slate-200">{{ orden.etapa_actual.nombre_etapa }}</strong>
+            </p>
+
+            {% if orden.especificaciones %}
+            <div class="bg-slate-950 rounded-xl p-3 text-xs text-slate-300 mb-4 border border-slate-800">
+                {{ orden.especificaciones }}
+            </div>
+            {% endif %}
+
+            <div class="flex flex-col gap-2">
+                <a href="{% url 'detalle_orden' orden.id %}"
+                    class="touch-btn flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-700">
+                    Ver Especificaciones y Diseño
+                    {% if orden.archivos_diseno.count %} ({{ orden.archivos_diseno.count }} archivo{{ orden.archivos_diseno.count|pluralize }}){% endif %}
+                </a>
+
+                <form method="post" action="{% url 'avanzar_etapa' orden.id %}"
+                    onsubmit="return confirm('¿Confirmas terminar {{ orden.codigo_orden }} y derivarla?');">
+                    {% csrf_token %}
+                    <button type="submit"
+                        class="touch-btn w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-extrabold text-base shadow-lg transition">
+                        {% with sig=orden.obtener_siguiente_etapa %}
+                            {% if sig %}
+                                Terminar y Derivar a {{ sig.get_nombre_area_display }}
+                            {% else %}
+                                Finalizar Orden Completa
+                            {% endif %}
+                        {% endwith %}
+                    </button>
+                </form>
+            </div>
+        </div>
+        {% empty %}
+        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 text-sm">
+            No tienes órdenes pendientes listas en {{ area_nombre }}.
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Sección 2: Órdenes Bloqueadas por Falta de Aprobación de Diseño -->
+    {% if ordenes_bloqueadas %}
+    <h2 class="text-xs font-bold uppercase tracking-wider text-red-400 mb-3">
+        Bloqueadas · Esperando Aprobación Admin ({{ ordenes_bloqueadas.count }})
+    </h2>
+
+    <div class="space-y-4">
+        {% for orden in ordenes_bloqueadas %}
+        <div class="bg-slate-900/70 border-l-4 border-red-500 border-y border-r border-slate-800 rounded-2xl p-4 opacity-90">
+            <div class="flex items-start justify-between gap-2 mb-2">
+                <div>
+                    <span class="inline-block px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono text-xs font-bold">
+                        {{ orden.codigo_orden }}
+                    </span>
+                    <h3 class="text-base font-bold text-slate-200 mt-1">{{ orden.descripcion }}</h3>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 text-xs font-bold shrink-0">
+                    Pendiente Admin
+                </span>
+            </div>
+
+            <div class="flex flex-col gap-2 mt-3">
+                <a href="{% url 'detalle_orden' orden.id %}"
+                    class="touch-btn flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm">
+                    Ver Especificaciones
+                </a>
+                <button type="button" disabled
+                    class="touch-btn w-full rounded-xl bg-slate-800 text-slate-500 font-bold text-sm cursor-not-allowed border border-slate-700">
+                    Bloqueado: Requiere Aprobación de Diseño
+                </button>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- Botón flotante de 1 clic para reportar insumo crítico (UI-03 / HU-04) -->
+<div class="fixed bottom-4 left-0 right-0 px-4 z-40">
+    <div class="max-w-xl mx-auto">
+        <a href="{% url 'reportar_insumo' %}"
+            class="touch-btn flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-2xl border-2 border-amber-300">
+            ! Reportar Insumo Crítico
+        </a>
+    </div>
+</div>
+{% endblock %}

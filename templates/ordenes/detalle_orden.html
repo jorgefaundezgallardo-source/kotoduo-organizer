@@ -1,0 +1,167 @@
+{% extends 'base.html' %}
+{% block title %}Orden {{ orden.codigo_orden }} - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+    <div class="flex items-center justify-between gap-2">
+        <a href="{% url 'redireccion_rol' %}" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200">
+            ← Volver
+        </a>
+        <span class="font-mono text-sm font-bold px-3 py-1 rounded-lg bg-indigo-600/20 text-indigo-300 border border-indigo-500/30">
+            {{ orden.codigo_orden }}
+        </span>
+    </div>
+
+    <!-- Tarjeta Principal -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-lg">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h1 class="text-2xl font-black text-white">{{ orden.descripcion }}</h1>
+                <p class="text-sm text-slate-400 mt-1">
+                    Plantilla: <strong class="text-slate-200">{{ orden.plantilla.nombre_rubro }}</strong> ·
+                    Estado: <strong class="text-indigo-300">{{ orden.get_estado_general_display }}</strong>
+                </p>
+            </div>
+            {% if orden.diseno_aprobado %}
+                <span class="px-3 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/40">
+                    Diseño Aprobado {% if orden.aprobado_por %}por {{ orden.aprobado_por.get_full_name|default:orden.aprobado_por.username }}{% endif %}
+                </span>
+            {% else %}
+                <span class="px-3 py-1.5 rounded-full bg-red-500/20 text-red-300 text-xs font-bold border border-red-500/40">
+                    Pendiente Aprobación de Diseño
+                </span>
+            {% endif %}
+        </div>
+
+        <!-- Barra de progreso de etapas -->
+        <div>
+            <div class="flex justify-between text-xs text-slate-400 mb-1">
+                <span>Etapa actual: <strong class="text-white">{{ orden.etapa_actual.nombre_etapa }}</strong></span>
+                <span class="font-bold text-indigo-400">{{ orden.porcentaje_avance }}%</span>
+            </div>
+            <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-indigo-500 rounded-full transition-all barra-avance" data-avance="{{ orden.porcentaje_avance }}"></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+                {% for et in orden.plantilla.etapas.all %}
+                <div class="p-2.5 rounded-xl border text-xs
+                    {% if orden.estado_general == 'TERMINADA' or et.orden_secuencia < orden.etapa_actual.orden_secuencia %}
+                        bg-emerald-950/50 border-emerald-600/50 text-emerald-300
+                    {% elif et.id == orden.etapa_actual.id %}
+                        bg-indigo-950/70 border-indigo-500 text-white font-bold
+                    {% else %}
+                        bg-slate-950 border-slate-800 text-slate-500
+                    {% endif %}">
+                    {{ et.orden_secuencia }}. {{ et.nombre_etapa }}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        {% if orden.especificaciones %}
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+            <h2 class="text-xs font-bold uppercase text-slate-400 mb-1">Especificaciones Técnicas</h2>
+            <p class="text-sm text-slate-200 whitespace-pre-line">{{ orden.especificaciones }}</p>
+        </div>
+        {% endif %}
+
+        <!-- Botones de acción rápida según rol -->
+        <div class="flex flex-wrap gap-2 pt-2">
+            {% if not orden.diseno_aprobado and user.rol == 'ADMIN' %}
+            <form method="post" action="{% url 'aprobar_diseno' orden.id %}">
+                {% csrf_token %}
+                <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
+                    Aprobar Diseño para Manufactura
+                </button>
+            </form>
+            {% endif %}
+
+            {% if orden.diseno_aprobado and orden.estado_general != 'TERMINADA' and user.rol != 'VENDEDOR' %}
+            <form method="post" action="{% url 'avanzar_etapa' orden.id %}">
+                {% csrf_token %}
+                <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
+                    Terminar Etapa y Derivar →
+                </button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Sección de Archivos de Diseño (Datos No Estructurados con Versionado) -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h2 class="text-lg font-bold text-white">Archivos de Diseño (Versiones Protegidas)</h2>
+
+        {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
+        <form method="post" action="{% url 'subir_archivo_diseno' orden.id %}" enctype="multipart/form-data"
+            class="bg-slate-950 border border-slate-800 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            {% csrf_token %}
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Archivo (JPG, PNG, PDF · máx 5MB)</label>
+                <input type="file" name="archivo_diseno" required accept=".jpg,.jpeg,.png,.pdf"
+                    class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white file:font-semibold">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Comentario de versión</label>
+                <input type="text" name="comentario" placeholder="ej. Ajuste de logo frontal"
+                    class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm">
+            </div>
+            <button type="submit" class="touch-btn px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
+                Subir Nueva Versión
+            </button>
+        </form>
+        {% endif %}
+
+        <div class="space-y-2">
+            {% for arch in orden.archivos_diseno.all %}
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div>
+                    <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-xs font-bold mr-2">v{{ arch.version }}</span>
+                    <span class="font-semibold text-sm text-white">{{ arch.nombre_original }}</span>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        {{ arch.comentario }} · Subido el {{ arch.fecha_subida|date:"d/m/Y H:i" }}
+                    </p>
+                </div>
+                <a href="{% url 'ver_archivo_diseno' arch.id %}" target="_blank"
+                    class="touch-btn inline-flex items-center px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-xs border border-slate-700">
+                    Abrir / Descargar
+                </a>
+            </div>
+            {% empty %}
+            <p class="text-sm text-slate-500">No hay archivos de diseño cargados para esta orden.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Bitácora Inmutable (Visible SOLO para Administrador - SEG-04) -->
+    {% if historial is not None %}
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h2 class="text-lg font-bold text-white mb-1">Historial de Auditoría Inmutable</h2>
+        <p class="text-xs text-slate-400 mb-4">Visible solo para Administración con fines de trazabilidad operativa.</p>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="text-slate-400 border-b border-slate-800">
+                    <tr>
+                        <th class="py-2 pr-3">Fecha y Hora</th>
+                        <th class="py-2 pr-3">Acción</th>
+                        <th class="py-2 pr-3">Usuario</th>
+                        <th class="py-2 pr-3">Etapa Destino</th>
+                        <th class="py-2">Detalle</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70 text-slate-200">
+                    {% for log in historial %}
+                    <tr>
+                        <td class="py-2 pr-3 whitespace-nowrap font-mono">{{ log.fecha_hora|date:"d/m/Y H:i:s" }}</td>
+                        <td class="py-2 pr-3 font-bold text-indigo-300">{{ log.accion }}</td>
+                        <td class="py-2 pr-3">{{ log.usuario.username }}</td>
+                        <td class="py-2 pr-3">{{ log.etapa_destino.nombre_etapa }}</td>
+                        <td class="py-2 text-slate-400">{{ log.observacion }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

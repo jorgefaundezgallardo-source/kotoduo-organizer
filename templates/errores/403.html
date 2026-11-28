@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Acceso Denegado (403) - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto mt-12 bg-slate-900 border border-red-500/40 rounded-2xl p-6 text-center shadow-xl">
+    <div class="w-16 h-16 mx-auto rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-3xl font-black mb-4">
+        403
+    </div>
+    <h1 class="text-xl font-bold text-white mb-2">Acceso Restringido</h1>
+    <p class="text-slate-300 text-sm mb-6">
+        {{ mensaje|default:"No cuentas con los permisos necesarios para acceder a este módulo." }}
+    </p>
+    <a href="{% url 'redireccion_rol' %}" class="touch-btn inline-flex items-center justify-center px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold w-full">
+        Volver a mi panel
+    </a>
+</div>
+{% endblock %}

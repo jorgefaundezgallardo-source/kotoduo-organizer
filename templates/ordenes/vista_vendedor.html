@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}Consulta de Órdenes - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-5">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-cyan-400 font-bold">Modo Solo Lectura</span>
+        <h1 class="text-2xl font-black text-white mb-4">Estado de Órdenes de Producción</h1>
+
+        <form method="get" action="{% url 'vista_vendedor' %}" class="flex flex-col sm:flex-row gap-2">
+            <input type="text" name="q" value="{{ busqueda }}"
+                placeholder="Buscar por código (ej. KOT-1201) o descripción..."
+                class="flex-1 px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500">
+            <button type="submit" class="touch-btn px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
+                Buscar
+            </button>
+            {% if busqueda %}
+            <a href="{% url 'vista_vendedor' %}" class="touch-btn inline-flex items-center justify-center px-4 py-3 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm">
+                Limpiar
+            </a>
+            {% endif %}
+        </form>
+    </div>
+
+    <div class="space-y-3">
+        {% for orden in ordenes %}
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div>
+                    <span class="font-mono text-xs font-bold text-indigo-300 mr-2">{{ orden.codigo_orden }}</span>
+                    <span class="font-bold text-base text-white">{{ orden.descripcion }}</span>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-bold
+                    {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500/20 text-emerald-300
+                    {% elif orden.diseno_aprobado %}bg-cyan-500/20 text-cyan-300
+                    {% else %}bg-amber-500/20 text-amber-300{% endif %}">
+                    {{ orden.get_estado_general_display }} · {{ orden.etapa_actual.nombre_etapa }}
+                </span>
+            </div>
+
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mb-2">
+                <div class="h-full barra-avance {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500{% else %}bg-indigo-500{% endif %}"
+                    data-avance="{{ orden.porcentaje_avance }}"></div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs text-slate-400">
+                <span>Ruta: {{ orden.plantilla.nombre_rubro }} ({{ orden.porcentaje_avance }}% completado)</span>
+                <a href="{% url 'detalle_orden' orden.id %}" class="text-indigo-400 hover:text-indigo-300 font-bold">
+                    Ver detalle →
+                </a>
+            </div>
+        </div>
+        {% empty %}
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
+            No se encontraron órdenes que coincidan con tu búsqueda.
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

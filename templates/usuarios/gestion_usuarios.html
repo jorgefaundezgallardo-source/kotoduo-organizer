@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}Gestión de Usuarios - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-5">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-indigo-400 font-bold">Política RBAC y Ciclo de Vida de Cuentas</span>
+        <h1 class="text-2xl font-black text-white">Administración de Usuarios</h1>
+        <p class="text-xs text-slate-400 mt-1">
+            Desactivación lógica (preserva la trazabilidad en auditoría) y restablecimiento seguro de contraseñas con Argon2.
+        </p>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+        <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                    <th class="py-3 pr-3">Usuario</th>
+                    <th class="py-3 pr-3">Nombre</th>
+                    <th class="py-3 pr-3">Rol RBAC</th>
+                    <th class="py-3 pr-3">Área</th>
+                    <th class="py-3 pr-3">Estado</th>
+                    <th class="py-3">Acciones de Seguridad</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800">
+                {% for u in usuarios %}
+                <tr>
+                    <td class="py-3 pr-3 font-mono font-bold text-indigo-300">{{ u.username }}</td>
+                    <td class="py-3 pr-3 text-white">{{ u.get_full_name|default:"-" }}</td>
+                    <td class="py-3 pr-3">{{ u.get_rol_display }}</td>
+                    <td class="py-3 pr-3 text-slate-400">{{ u.get_area_especialidad_display }}</td>
+                    <td class="py-3 pr-3">
+                        {% if u.is_active %}
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">Activa</span>
+                        {% else %}
+                            <span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-xs font-bold">Desactivada</span>
+                        {% endif %}
+                    </td>
+                    <td class="py-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            {% if u != request.user %}
+                            <form method="post" action="{% url 'alternar_estado_usuario' u.id %}">
+                                {% csrf_token %}
+                                <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold
+                                    {% if u.is_active %}bg-red-600/20 text-red-300 border border-red-500/40 hover:bg-red-600 hover:text-white
+                                    {% else %}bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-600 hover:text-white{% endif %}">
+                                    {% if u.is_active %}Desactivar{% else %}Activar{% endif %}
+                                </button>
+                            </form>
+                            {% endif %}
+
+                            <form method="post" action="{% url 'restablecer_clave_usuario' u.id %}" class="flex items-center gap-1">
+                                {% csrf_token %}
+                                <input type="password" name="nueva_clave" required minlength="8" placeholder="Nueva clave (8+)"
+                                    class="w-32 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                                <button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-xs font-semibold">
+                                    Cambiar Clave
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

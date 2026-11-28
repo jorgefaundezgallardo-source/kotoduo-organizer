@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}Panel de Alertas de Insumos - KotoduoOrganizer{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <div>
+            <span class="text-xs uppercase tracking-wider text-amber-400 font-bold">Abastecimiento Preventivo</span>
+            <h1 class="text-2xl font-black text-white">Panel de Alertas de Insumos</h1>
+        </div>
+        <a href="{% url 'reportar_insumo' %}" class="touch-btn inline-flex items-center px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">
+            + Reportar Insumo
+        </a>
+    </div>
+
+    <!-- Alertas Abiertas -->
+    <div class="space-y-3">
+        <h2 class="text-sm font-black uppercase tracking-wider text-red-400">
+            Alertas Activas ({{ abiertas.count }})
+        </h2>
+        {% for alerta in abiertas %}
+        <div class="bg-slate-900 border-l-4 border-red-500 border-y border-r border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+                <div class="flex items-center gap-2 mb-1">
+                    <span class="px-2 py-0.5 rounded text-xs font-black bg-red-500/20 text-red-300">
+                        {{ alerta.get_urgencia_display }}
+                    </span>
+                    <h3 class="text-lg font-bold text-white">{{ alerta.insumo.nombre }}</h3>
+                </div>
+                <p class="text-xs text-slate-400">
+                    Categoría: {{ alerta.insumo.categoria }} ·
+                    Reportado por <strong class="text-slate-200">{{ alerta.reportado_por.get_full_name|default:alerta.reportado_por.username }}</strong>
+                    el {{ alerta.fecha_reporte|date:"d/m/Y H:i" }}
+                </p>
+                {% if alerta.detalle %}
+                <p class="text-sm text-slate-300 mt-1">“{{ alerta.detalle }}”</p>
+                {% endif %}
+                {% if alerta.orden_relacionada %}
+                <p class="text-xs text-indigo-300 mt-1">Orden afectada: {{ alerta.orden_relacionada.codigo_orden }}</p>
+                {% endif %}
+            </div>
+
+            <form method="post" action="{% url 'resolver_alerta' alerta.id %}">
+                {% csrf_token %}
+                <button type="submit" class="touch-btn w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
+                    Marcar Resuelta
+                </button>
+            </form>
+        </div>
+        {% empty %}
+        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 text-sm">
+            No hay alertas pendientes de insumos.
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Historial Resueltas -->
+    {% if resueltas %}
+    <div class="space-y-2 pt-4">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Últimas Resueltas</h2>
+        {% for alerta in resueltas %}
+        <div class="bg-slate-900/50 border border-slate-800 rounded-xl p-3 flex flex-wrap justify-between gap-2 text-xs text-slate-400">
+            <span><strong class="text-slate-200">{{ alerta.insumo.nombre }}</strong> · Reportada por {{ alerta.reportado_por.username }}</span>
+            <span class="text-emerald-400">Resuelta por {{ alerta.resuelto_por.username }} ({{ alerta.fecha_resolucion|date:"d/m H:i" }})</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

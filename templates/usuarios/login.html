@@ -1,48 +1,94 @@
 {% extends 'base.html' %}
-{% block title %}Iniciar Sesión - KotoduoOrganizer{% endblock %}
+{% block title %}Iniciar Sesión · KotoduoOrganizer{% endblock %}
 
-{% block content %}
-<div class="min-h-[82vh] flex items-center justify-center">
-    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
-        <div class="text-center mb-6">
-            <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 flex items-center justify-center text-2xl font-black text-white shadow-lg mb-3">
-                K
-            </div>
-            <h1 class="text-2xl font-extrabold text-white">KotoduoOrganizer</h1>
-            <p class="text-xs text-slate-400 mt-1">Gestión y Trazabilidad Productiva</p>
-        </div>
-
-        {% if error %}
-        <div class="mb-4 p-3 rounded-xl bg-red-950/80 border border-red-500 text-red-200 text-sm font-semibold">
-            {{ error }}
-        </div>
-        {% endif %}
-
-        <form method="post" class="space-y-4">
-            {% csrf_token %}
-            <div>
-                <label for="username" class="block text-sm font-semibold text-slate-300 mb-1">Usuario</label>
-                <input type="text" name="username" id="username" required autocomplete="username"
-                    placeholder="ej. op_sublimacion"
-                    class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500 text-base">
-            </div>
-
-            <div>
-                <label for="password" class="block text-sm font-semibold text-slate-300 mb-1">Contraseña</label>
-                <input type="password" name="password" id="password" required autocomplete="current-password"
-                    placeholder="••••••••"
-                    class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500 text-base">
-            </div>
-
-            <button type="submit"
-                class="touch-btn w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white font-bold text-base shadow-lg transition">
-                Iniciar Sesión
-            </button>
-        </form>
-
-        <p class="text-[11px] text-slate-500 text-center mt-6">
-            Acceso protegido con Argon2 y bloqueo automático tras 5 intentos fallidos.
-        </p>
+{% block auth_content %}
+<div class="w-full max-w-md">
+  <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-7 sm:p-8 shadow-xl shadow-slate-900/5 dark:shadow-black/40">
+    <!-- Cabecera marca -->
+    <div class="text-center mb-7">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-extrabold text-2xl shadow-lg shadow-indigo-600/30 mb-4">
+        K
+      </div>
+      <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        KotoduoOrganizer
+      </h1>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        Gestión y trazabilidad productiva de taller
+      </p>
     </div>
+
+    {% if error %}
+    <div class="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-sm font-medium">
+      <i data-lucide="shield-alert" class="w-4 h-4 shrink-0 mt-0.5"></i>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    <form method="post" class="space-y-4">
+      {% csrf_token %}
+
+      <div>
+        <label for="id_username" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+          Usuario
+        </label>
+        <div class="relative">
+          <span class="absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+            <i data-lucide="user" class="w-4 h-4"></i>
+          </span>
+          <input
+            id="id_username"
+            name="username"
+            type="text"
+            required
+            autocomplete="username"
+            placeholder="ej. admin_rene o op_sublimacion"
+            class="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950/70 text-slate-900 dark:text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label for="id_password" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+          Contraseña
+        </label>
+        <div class="relative">
+          <span class="absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+            <i data-lucide="lock" class="w-4 h-4"></i>
+          </span>
+          <input
+            id="id_password"
+            name="password"
+            type="password"
+            required
+            autocomplete="current-password"
+            placeholder="Ingresa tu contraseña"
+            class="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950/70 text-slate-900 dark:text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+          />
+          <button
+            type="button"
+            onclick="KotoduoUI.togglePasswordVisibility('id_password', this)"
+            aria-label="Mostrar u ocultar contraseña"
+            class="absolute inset-y-0 right-2.5 px-2 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          >
+            <i data-lucide="eye" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="submit"
+        class="touch-btn w-full mt-2 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition"
+      >
+        <span>Iniciar Sesión</span>
+        <i data-lucide="arrow-right" class="w-4 h-4"></i>
+      </button>
+    </form>
+
+    <!-- Pie informativo de seguridad -->
+    <div class="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400 text-center">
+      <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+      <span>Cifrado Argon2 · Bloqueo automático de 15 min tras 5 intentos fallidos</span>
+    </div>
+  </div>
 </div>
 {% endblock %}

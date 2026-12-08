@@ -2,19 +2,44 @@ import os
 from PIL import Image
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max, Q
-from django.http import FileResponse, Http404, HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from alertas_app.models import AlertaInsumo, Insumo
+from ordenes_app.validators import validar_cantidad_unidades, validar_texto_sin_datos_sensibles
 from usuarios_app.decorators import rol_requerido
+from usuarios_app.models import Usuario
 from .models import ArchivoDiseno, AuditoriaEstado, Etapa, OrdenTrabajo, PlantillaRuta
 
 EXTENSIONES_PERMITIDAS = {'.jpg', '.jpeg', '.png', '.pdf'}
 TAMANO_MAXIMO_BYTES = 5 * 1024 * 1024  # 5 MB
+
+ETIQUETAS_ACCION = {
+    'CREACION_ORDEN': 'Orden creada',
+    'EDICION_ORDEN': 'Orden editada',
+    'APROBACION_DISENO': 'Diseño aprobado',
+    'CORRECCION_DISENO': 'Corrección solicitada',
+    'CARGA_DISENO': 'Diseño subido',
+    'AVANCE_ETAPA': 'Avance de etapa',
+    'REVERSION_ETAPA': 'Etapa revertida',
+    'FINALIZACION_ORDEN': 'Orden terminada',
+    'ANULACION_ORDEN': 'Orden anulada',
+    'ALERTA_INSUMO': 'Alerta de insumo',
+    'ALERTA_RESUELTA': 'Alerta resuelta',
+    'CREACION_USUARIO': 'Usuario creado',
+    'EDICION_USUARIO': 'Rol/sector editado',
+    'ESTADO_USUARIO': 'Estado de cuenta',
+    'RESET_CLAVE': 'Clave restablecida',
+    'CAMBIO_CLAVE_PROPIA': 'Cambio de clave propia',
+    'IMPORTACION_CSV': 'Importación CSV',
+    'GESTION_INSUMO': 'Catálogo de insumos',
+}
 
 
 def _validar_archivo_diseno(archivo):
@@ -36,51 +61,84 @@ def _validar_archivo_diseno(archivo):
 
 @rol_requerido(['OPERARIO', 'PRODUCCION', 'ADMIN'])
 def bandeja_operario(request):
-    """UI-02: Bandeja móvil filtrada estrictamente por el área del operario."""
+    """UI-02: Bandeja móvil filtrada por especialidad, ordenando urgentes primero."""
     area = request.user.area_especialidad
+    filtro = request.GET.get('filtro', 'todas').strip().lower()
+    if filtro not in ('todas', 'listas', 'bloqueadas'):
+        filtro = 'todas'
+
     ordenes_area = (
         OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual')
         .prefetch_related('archivos_diseno')
         .filter(etapa_actual__nombre_area=area)
-        .exclude(estado_general='TERMINADA')
+        .exclude(estado_general__in=('TERMINADA', 'ANULADA'))
+        .order_by('-prioridad', 'fecha_compromiso', '-fecha_creacion')
     )
-    insumos = Insumo.objects.filter(activo=True)
+    ordenes_listas = ordenes_area.filter(diseno_aprobado=True)
+    ordenes_bloqueadas = ordenes_area.filter(diseno_aprobado=False)
+
     return render(
         request,
         'ordenes/bandeja_operario.html',
         {
-            'ordenes_listas': ordenes_area.filter(diseno_aprobado=True),
-            'ordenes_bloqueadas': ordenes_area.filter(diseno_aprobado=False),
+            'ordenes_listas': ordenes_listas,
+            'ordenes_bloqueadas': ordenes_bloqueadas,
+            'filtro': filtro,
+            'urgentes_count': ordenes_listas.filter(prioridad='URGENTE').count(),
             'area_nombre': request.user.get_area_especialidad_display(),
-            'insumos': insumos,
+            'insumos': Insumo.objects.filter(activo=True),
         },
     )
 
 
 @rol_requerido(['ADMIN', 'PRODUCCION'])
 def tablero_admin(request):
-    """UI-04: Tablero Kanban global de producción + resumen de alertas abiertas."""
-    ordenes_activas = (
+    """UI-04: Resumen con KPIs y Tablero Kanban global filtrable."""
+    busqueda = request.GET.get('q', '').strip()
+    prioridad_filtro = request.GET.get('prioridad', '').strip().upper()
+
+    base_activas = (
         OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual', 'aprobado_por')
         .prefetch_related('archivos_diseno')
-        .exclude(estado_general='TERMINADA')
+        .exclude(estado_general__in=('TERMINADA', 'ANULADA'))
+        .order_by('-prioridad', 'fecha_compromiso', '-fecha_creacion')
     )
+    if busqueda:
+        base_activas = base_activas.filter(
+            Q(codigo_orden__icontains=busqueda) | Q(descripcion__icontains=busqueda)
+        )
+    if prioridad_filtro in ('NORMAL', 'URGENTE'):
+        base_activas = base_activas.filter(prioridad=prioridad_filtro)
+
     ordenes_terminadas = (
         OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual')
-        .filter(estado_general='TERMINADA')[:15]
+        .prefetch_related('archivos_diseno')
+        .filter(estado_general='TERMINADA')
+        .order_by('-fecha_actualizacion')[:15]
     )
 
+    por_aprobar_qs = base_activas.filter(diseno_aprobado=False)
+    en_taller_qs = base_activas.filter(diseno_aprobado=True)
+
     columnas_kanban = [
-        ('Por Aprobar Diseño', ordenes_activas.filter(diseno_aprobado=False)),
-        ('Sublimación', ordenes_activas.filter(diseno_aprobado=True, etapa_actual__nombre_area='SUBLIMACION')),
-        ('Confección', ordenes_activas.filter(diseno_aprobado=True, etapa_actual__nombre_area='CONFECCION')),
-        ('Letreros', ordenes_activas.filter(diseno_aprobado=True, etapa_actual__nombre_area='LETREROS')),
-        ('Diseño / Terminación', ordenes_activas.filter(diseno_aprobado=True, etapa_actual__nombre_area__in=['DISENO', 'TERMINACION'])),
+        ('Por Aprobar Diseño', por_aprobar_qs),
+        ('Sublimación', en_taller_qs.filter(etapa_actual__nombre_area='SUBLIMACION')),
+        ('Confección', en_taller_qs.filter(etapa_actual__nombre_area='CONFECCION')),
+        ('Letreros', en_taller_qs.filter(etapa_actual__nombre_area='LETREROS')),
+        ('Diseño / Terminación', en_taller_qs.filter(etapa_actual__nombre_area__in=['DISENO', 'TERMINACION'])),
         ('Terminadas', ordenes_terminadas),
     ]
 
     alertas_abiertas = AlertaInsumo.objects.select_related('insumo', 'reportado_por').filter(estado='ABIERTA')
     plantillas = PlantillaRuta.objects.filter(activa=True).prefetch_related('etapas')
+
+    kpis = {
+        'por_aprobar': por_aprobar_qs.count(),
+        'en_taller': en_taller_qs.count(),
+        'urgentes': base_activas.filter(prioridad='URGENTE').count(),
+        'alertas': alertas_abiertas.count(),
+        'terminadas': OrdenTrabajo.objects.filter(estado_general='TERMINADA').count(),
+    }
 
     return render(
         request,
@@ -89,6 +147,9 @@ def tablero_admin(request):
             'columnas_kanban': columnas_kanban,
             'alertas_abiertas': alertas_abiertas,
             'plantillas': plantillas,
+            'kpis': kpis,
+            'busqueda': busqueda,
+            'prioridad_filtro': prioridad_filtro,
         },
     )
 
@@ -96,15 +157,36 @@ def tablero_admin(request):
 @rol_requerido(['ADMIN'])
 @require_POST
 def crear_orden(request):
-    """HU-01 / REQ-F-01: Inicia una orden usando una plantilla de ruta productiva."""
+    """HU-01 / REQ-F-01: Crea una orden con prioridad, cantidad y filtro anti-datos sensibles."""
     plantilla_id = request.POST.get('plantilla_id')
-    descripcion = request.POST.get('descripcion', '').strip()
-    especificaciones = request.POST.get('especificaciones', '').strip()
+    descripcion = request.POST.get('descripcion', '').strip()[:200]
+    especificaciones = request.POST.get('especificaciones', '').strip()[:1000]
+    cantidad_raw = request.POST.get('cantidad_unidades', '1')
+    prioridad = request.POST.get('prioridad', 'NORMAL').strip().upper()
+    fecha_raw = request.POST.get('fecha_compromiso', '').strip()
     archivo = request.FILES.get('archivo_diseno')
 
     if not descripcion or not plantilla_id:
         messages.error(request, 'Debes indicar una descripción y seleccionar una plantilla de ruta.')
         return redirect('tablero_admin')
+
+    try:
+        validar_texto_sin_datos_sensibles(descripcion)
+        validar_texto_sin_datos_sensibles(especificaciones)
+        cantidad_unidades = validar_cantidad_unidades(cantidad_raw)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect('tablero_admin')
+
+    fecha_compromiso = None
+    if fecha_raw:
+        fecha_compromiso = parse_date(fecha_raw)
+        if fecha_compromiso is None:
+            messages.error(request, 'La fecha compromiso ingresada no es válida.')
+            return redirect('tablero_admin')
+
+    if prioridad not in ('NORMAL', 'URGENTE'):
+        prioridad = 'NORMAL'
 
     plantilla = get_object_or_404(PlantillaRuta, id=plantilla_id, activa=True)
     primera_etapa = plantilla.etapas.order_by('orden_secuencia').first()
@@ -125,6 +207,9 @@ def crear_orden(request):
             codigo_orden=codigo,
             descripcion=descripcion,
             especificaciones=especificaciones,
+            cantidad_unidades=cantidad_unidades,
+            prioridad=prioridad,
+            fecha_compromiso=fecha_compromiso,
             plantilla=plantilla,
             etapa_actual=primera_etapa,
             estado_general='PENDIENTE',
@@ -137,7 +222,7 @@ def crear_orden(request):
             etapa_origen=None,
             etapa_destino=primera_etapa,
             accion='CREACION_ORDEN',
-            observacion=f'Creada con plantilla {plantilla.nombre_rubro}',
+            observacion=f'Creada ({plantilla.nombre_rubro} · {cantidad_unidades} u. · {prioridad}).',
         )
         if archivo:
             ArchivoDiseno.objects.create(
@@ -155,11 +240,111 @@ def crear_orden(request):
 
 @rol_requerido(['ADMIN'])
 @require_POST
+def editar_orden(request, orden_id):
+    """Permite corregir descripción, especificaciones, cantidad, prioridad o fecha antes de terminar."""
+    orden = get_object_or_404(OrdenTrabajo, id=orden_id)
+    if orden.estado_general in ('TERMINADA', 'ANULADA'):
+        messages.error(request, 'No se puede editar una orden que ya está terminada o anulada.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    descripcion = request.POST.get('descripcion', '').strip()[:200]
+    especificaciones = request.POST.get('especificaciones', '').strip()[:1000]
+    cantidad_raw = request.POST.get('cantidad_unidades', orden.cantidad_unidades)
+    prioridad = request.POST.get('prioridad', orden.prioridad).strip().upper()
+    fecha_raw = request.POST.get('fecha_compromiso', '').strip()
+
+    if not descripcion:
+        messages.error(request, 'La descripción no puede quedar vacía.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    try:
+        validar_texto_sin_datos_sensibles(descripcion)
+        validar_texto_sin_datos_sensibles(especificaciones)
+        cantidad_unidades = validar_cantidad_unidades(cantidad_raw)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    fecha_compromiso = None
+    if fecha_raw:
+        fecha_compromiso = parse_date(fecha_raw)
+        if fecha_compromiso is None:
+            messages.error(request, 'La fecha compromiso ingresada no es válida.')
+            return redirect('detalle_orden', orden_id=orden.id)
+
+    if prioridad not in ('NORMAL', 'URGENTE'):
+        prioridad = orden.prioridad
+
+    with transaction.atomic():
+        orden.descripcion = descripcion
+        orden.especificaciones = especificaciones
+        orden.cantidad_unidades = cantidad_unidades
+        orden.prioridad = prioridad
+        orden.fecha_compromiso = fecha_compromiso
+        orden.save()
+
+        AuditoriaEstado.objects.create(
+            orden=orden,
+            usuario=request.user,
+            etapa_origen=orden.etapa_actual,
+            etapa_destino=orden.etapa_actual,
+            accion='EDICION_ORDEN',
+            observacion=f'Actualizó especificaciones/prioridad ({prioridad} · {cantidad_unidades} u.).',
+        )
+
+    messages.success(request, f'Orden {orden.codigo_orden} actualizada correctamente.')
+    return redirect('detalle_orden', orden_id=orden.id)
+
+
+@rol_requerido(['ADMIN'])
+@require_POST
+def anular_orden(request, orden_id):
+    """Anula lógicamente una orden sin eliminarla de la BD, dejando motivo en bitácora."""
+    orden = get_object_or_404(OrdenTrabajo, id=orden_id)
+    if orden.estado_general == 'TERMINADA':
+        messages.error(request, 'No se puede anular una orden que ya fue terminada.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    motivo = request.POST.get('motivo_anulacion', '').strip()[:250]
+    if len(motivo) < 5:
+        messages.error(request, 'Debes indicar un motivo claro (mínimo 5 caracteres) para anular la orden.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    try:
+        validar_texto_sin_datos_sensibles(motivo)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    with transaction.atomic():
+        orden.estado_general = 'ANULADA'
+        orden.motivo_anulacion = motivo
+        orden.save()
+        AuditoriaEstado.objects.create(
+            orden=orden,
+            usuario=request.user,
+            etapa_origen=orden.etapa_actual,
+            etapa_destino=orden.etapa_actual,
+            accion='ANULACION_ORDEN',
+            observacion=f'Anulada: {motivo}',
+        )
+
+    messages.warning(request, f'Orden {orden.codigo_orden} marcada como ANULADA.')
+    return redirect('tablero_admin')
+
+
+@rol_requerido(['ADMIN'])
+@require_POST
 def aprobar_diseno(request, orden_id):
     """HU-05 / REQ-F-06: Solo el Administrador desbloquea el avance a manufactura."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
+    if orden.estado_general == 'ANULADA':
+        messages.error(request, 'No se puede aprobar una orden anulada.')
+        return redirect('tablero_admin')
+
     with transaction.atomic():
         orden.diseno_aprobado = True
+        orden.observacion_diseno = ''
         orden.aprobado_por = request.user
         orden.fecha_aprobacion = timezone.now()
         if orden.estado_general == 'PENDIENTE':
@@ -179,17 +364,57 @@ def aprobar_diseno(request, orden_id):
     return redirect('tablero_admin')
 
 
+@rol_requerido(['ADMIN'])
+@require_POST
+def rechazar_diseno(request, orden_id):
+    """Solicita corrección de diseño bloqueando manufactura hasta subir nueva versión."""
+    orden = get_object_or_404(OrdenTrabajo, id=orden_id)
+    if orden.estado_general in ('TERMINADA', 'ANULADA'):
+        messages.error(request, 'No se puede solicitar corrección en una orden cerrada.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    observacion = request.POST.get('observacion_diseno', '').strip()[:250]
+    if len(observacion) < 5:
+        messages.error(request, 'Describe brevemente qué debe corregirse en el diseño.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    try:
+        validar_texto_sin_datos_sensibles(observacion)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect('detalle_orden', orden_id=orden.id)
+
+    with transaction.atomic():
+        orden.diseno_aprobado = False
+        orden.observacion_diseno = observacion
+        orden.estado_general = 'PENDIENTE'
+        orden.save()
+
+        AuditoriaEstado.objects.create(
+            orden=orden,
+            usuario=request.user,
+            etapa_origen=orden.etapa_actual,
+            etapa_destino=orden.etapa_actual,
+            accion='CORRECCION_DISENO',
+            observacion=f'Corrección solicitada: {observacion}',
+        )
+
+    messages.warning(request, f'Corrección registrada en {orden.codigo_orden}. Manufactura pausada.')
+    return redirect('detalle_orden', orden_id=orden.id)
+
+
 @rol_requerido(['OPERARIO', 'PRODUCCION', 'ADMIN'])
 @require_POST
 def avanzar_etapa(request, orden_id):
     """HU-03 / REQ-F-03 / REQ-F-06: Avanza etapa validando diseño aprobado y creando log inmutable."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
 
-    # Validación estricta de negocio en servidor (no confía solo en botón deshabilitado)
+    if orden.estado_general == 'ANULADA':
+        return HttpResponseForbidden('No se puede avanzar una orden anulada.')
+
     if not orden.diseno_aprobado:
         return HttpResponseForbidden('Bloqueado: no se puede avanzar sin la aprobación de diseño por Administración.')
 
-    # Un operario solo puede avanzar órdenes de su propia área
     if request.user.rol == 'OPERARIO' and orden.etapa_actual.nombre_area != request.user.area_especialidad:
         return HttpResponseForbidden('Acceso denegado: esta orden no corresponde a tu área de especialidad.')
 
@@ -235,6 +460,10 @@ def avanzar_etapa(request, orden_id):
 def revertir_etapa(request, orden_id):
     """Solo el Administrador puede revertir una orden a su etapa anterior."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
+    if orden.estado_general == 'ANULADA':
+        messages.error(request, 'No se puede revertir una orden anulada.')
+        return redirect('tablero_admin')
+
     etapa_anterior = Etapa.objects.filter(
         plantilla=orden.plantilla,
         orden_secuencia__lt=orden.etapa_actual.orden_secuencia,
@@ -268,7 +497,7 @@ def subir_archivo_diseno(request, orden_id):
     """Sube una nueva versión numerada (v1, v2...) de un archivo de diseño."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
     archivo = request.FILES.get('archivo_diseno')
-    comentario = request.POST.get('comentario', '').strip()
+    comentario = request.POST.get('comentario', '').strip()[:200]
 
     if not archivo:
         messages.error(request, 'Debes seleccionar un archivo JPG, PNG o PDF.')
@@ -280,50 +509,149 @@ def subir_archivo_diseno(request, orden_id):
         return redirect('detalle_orden', orden_id=orden.id)
 
     ultima_version = orden.archivos_diseno.aggregate(max_v=Max('version'))['max_v'] or 0
-    ArchivoDiseno.objects.create(
-        orden=orden,
-        archivo=archivo,
-        nombre_original=archivo.name,
-        version=ultima_version + 1,
-        comentario=comentario or f'Versión {ultima_version + 1}',
-        subido_por=request.user,
-    )
-    messages.success(request, f'Archivo versión v{ultima_version + 1} cargado correctamente.')
+    nueva_version = ultima_version + 1
+    with transaction.atomic():
+        ArchivoDiseno.objects.create(
+            orden=orden,
+            archivo=archivo,
+            nombre_original=archivo.name,
+            version=nueva_version,
+            comentario=comentario or f'Versión {nueva_version}',
+            subido_por=request.user,
+        )
+        AuditoriaEstado.objects.create(
+            orden=orden,
+            usuario=request.user,
+            etapa_origen=orden.etapa_actual,
+            etapa_destino=orden.etapa_actual,
+            accion='CARGA_DISENO',
+            observacion=f'Subió diseño v{nueva_version}: {archivo.name}',
+        )
+
+    messages.success(request, f'Archivo versión v{nueva_version} cargado correctamente.')
     return redirect('detalle_orden', orden_id=orden.id)
 
 
 @login_required
 def ver_archivo_diseno(request, archivo_id):
-    """Entrega archivos de diseño solo a usuarios autenticados (evita exposición pública)."""
+    """Entrega archivos de diseño solo a usuarios autenticados (también sirve miniaturas)."""
     archivo_obj = get_object_or_404(ArchivoDiseno, id=archivo_id)
     if not archivo_obj.archivo or not os.path.exists(archivo_obj.archivo.path):
         raise Http404('Archivo de diseño no encontrado en el servidor.')
-    return FileResponse(open(archivo_obj.archivo.path, 'rb'), filename=archivo_obj.nombre_original)
+    return FileResponse(
+        open(archivo_obj.archivo.path, 'rb'),
+        as_attachment=False,
+        filename=archivo_obj.nombre_original,
+    )
 
 
 @login_required
 def detalle_orden(request, orden_id):
     orden = get_object_or_404(
-        OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual', 'aprobado_por').prefetch_related('archivos_diseno', 'plantilla__etapas'),
+        OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual', 'aprobado_por')
+        .prefetch_related('archivos_diseno', 'plantilla__etapas'),
         id=orden_id,
     )
-    # Solo el Administrador ve el historial nominal de operarios (SEG-04 / ética laboral)
-    historial = orden.historial_estados.select_related('usuario', 'etapa_origen', 'etapa_destino') if request.user.rol == 'ADMIN' else None
-    return render(request, 'ordenes/detalle_orden.html', {'orden': orden, 'historial': historial})
+    historial = (
+        orden.historial_estados.select_related('usuario', 'etapa_origen', 'etapa_destino')
+        if request.user.rol == 'ADMIN'
+        else None
+    )
+    return render(
+        request,
+        'ordenes/detalle_orden.html',
+        {
+            'orden': orden,
+            'historial': historial,
+            'etiquetas_accion': ETIQUETAS_ACCION,
+        },
+    )
 
 
 @rol_requerido(['VENDEDOR', 'ADMIN', 'PRODUCCION'])
 def vista_vendedor(request):
     """HU-06 / REQ-F-07: Consulta de estados de solo lectura usando ORM parametrizado (anti-SQLi)."""
     busqueda = request.GET.get('q', '').strip()
-    ordenes = OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual').all()
+    estado_filtro = request.GET.get('estado', '').strip().upper()
+
+    ordenes = (
+        OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual')
+        .prefetch_related('archivos_diseno')
+        .exclude(estado_general='ANULADA')
+        .order_by('-prioridad', '-fecha_creacion')
+    )
     if busqueda:
         ordenes = ordenes.filter(Q(codigo_orden__icontains=busqueda) | Q(descripcion__icontains=busqueda))
-    return render(request, 'ordenes/vista_vendedor.html', {'ordenes': ordenes, 'busqueda': busqueda})
+    if estado_filtro in ('PENDIENTE', 'EN_PROCESO', 'TERMINADA'):
+        ordenes = ordenes.filter(estado_general=estado_filtro)
+
+    return render(
+        request,
+        'ordenes/vista_vendedor.html',
+        {
+            'ordenes': ordenes,
+            'busqueda': busqueda,
+            'estado_filtro': estado_filtro,
+        },
+    )
 
 
 @rol_requerido(['ADMIN'])
 def vista_auditoria(request):
-    """SEG-04: Bitácora nominal restringida exclusivamente al rol Administrador."""
-    logs = AuditoriaEstado.objects.select_related('orden', 'usuario', 'etapa_origen', 'etapa_destino')[:100]
-    return render(request, 'ordenes/auditoria.html', {'logs': logs})
+    """SEG-04: Historial inmutable con filtros por orden/texto, usuario, evento y fecha."""
+    q = request.GET.get('q', '').strip()
+    usuario_id = request.GET.get('usuario', '').strip()
+    accion_filtro = request.GET.get('accion', '').strip()
+    fecha_filtro = request.GET.get('fecha', '').strip()
+
+    logs = AuditoriaEstado.objects.select_related('orden', 'usuario', 'etapa_origen', 'etapa_destino')
+
+    if q:
+        logs = logs.filter(
+            Q(orden__codigo_orden__icontains=q)
+            | Q(observacion__icontains=q)
+            | Q(usuario__username__icontains=q)
+        )
+    if usuario_id.isdigit():
+        logs = logs.filter(usuario_id=int(usuario_id))
+    if accion_filtro:
+        logs = logs.filter(accion=accion_filtro)
+    if fecha_filtro:
+        fecha_obj = parse_date(fecha_filtro)
+        if fecha_obj:
+            logs = logs.filter(fecha_hora__date=fecha_obj)
+
+    return render(
+        request,
+        'ordenes/auditoria.html',
+        {
+            'logs': logs[:150],
+            'usuarios_filtro': Usuario.objects.all().order_by('username'),
+            'acciones_filtro': list(ETIQUETAS_ACCION.items()),
+            'etiquetas_accion': ETIQUETAS_ACCION,
+            'filtros': {
+                'q': q,
+                'usuario': usuario_id,
+                'accion': accion_filtro,
+                'fecha': fecha_filtro,
+            },
+        },
+    )
+
+
+@login_required
+def api_pulso_estado(request):
+    """Endpoint liviano para polling cada 25 s: detecta cambios sin recargar innecesariamente."""
+    ultimo_orden = OrdenTrabajo.objects.aggregate(ts=Max('fecha_actualizacion'))['ts']
+    ultimo_log = AuditoriaEstado.objects.aggregate(ts=Max('fecha_hora'))['ts']
+    ultima_alerta = AlertaInsumo.objects.aggregate(ts=Max('fecha_reporte'))['ts']
+
+    marcas = [m for m in (ultimo_orden, ultimo_log, ultima_alerta) if m is not None]
+    ultima_marca = max(marcas).isoformat() if marcas else ''
+
+    return JsonResponse(
+        {
+            'ultima_marca': ultima_marca,
+            'alertas_abiertas': AlertaInsumo.objects.filter(estado='ABIERTA').count(),
+        }
+    )

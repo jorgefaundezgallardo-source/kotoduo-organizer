@@ -1,8 +1,10 @@
 import os
 import uuid
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from usuarios_app.models import Usuario
+from ordenes_app.validators import validar_texto_sin_datos_sensibles
 
 
 def ruta_archivo_diseno(instance, filename):
@@ -52,15 +54,43 @@ class OrdenTrabajo(models.Model):
         ('PENDIENTE', 'Pendiente'),
         ('EN_PROCESO', 'En Proceso'),
         ('TERMINADA', 'Terminada'),
+        ('ANULADA', 'Anulada'),
+    ]
+
+    PRIORIDAD_CHOICES = [
+        ('NORMAL', 'Normal'),
+        ('URGENTE', 'Urgente'),
     ]
 
     codigo_orden = models.CharField(max_length=20, unique=True, db_index=True)
-    descripcion = models.CharField(max_length=200, help_text='Referencia del trabajo sin datos personales ni montos.')
-    especificaciones = models.TextField(blank=True, help_text='Medidas, telas, colores o notas técnicas de taller.')
+    descripcion = models.CharField(
+        max_length=200,
+        validators=[validar_texto_sin_datos_sensibles],
+        help_text='Referencia del trabajo sin datos personales ni montos.',
+    )
+    especificaciones = models.TextField(
+        blank=True,
+        validators=[validar_texto_sin_datos_sensibles],
+        help_text='Medidas, telas, colores o notas técnicas de taller.',
+    )
+    cantidad_unidades = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(10000)],
+        verbose_name='Cantidad de Unidades',
+    )
+    prioridad = models.CharField(
+        max_length=15,
+        choices=PRIORIDAD_CHOICES,
+        default='NORMAL',
+        db_index=True,
+    )
+    fecha_compromiso = models.DateField(null=True, blank=True, verbose_name='Fecha Compromiso')
     plantilla = models.ForeignKey(PlantillaRuta, on_delete=models.RESTRICT, related_name='ordenes')
     etapa_actual = models.ForeignKey(Etapa, on_delete=models.RESTRICT, related_name='ordenes_actuales')
     estado_general = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='PENDIENTE', db_index=True)
     diseno_aprobado = models.BooleanField(default=False, db_index=True)
+    observacion_diseno = models.CharField(max_length=255, blank=True)
+    motivo_anulacion = models.CharField(max_length=255, blank=True)
     aprobado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.RESTRICT,
@@ -85,6 +115,7 @@ class OrdenTrabajo(models.Model):
         indexes = [
             models.Index(fields=['estado_general', 'etapa_actual']),
             models.Index(fields=['diseno_aprobado', 'estado_general']),
+            models.Index(fields=['prioridad', 'estado_general']),
         ]
 
     def obtener_siguiente_etapa(self):
@@ -93,9 +124,20 @@ class OrdenTrabajo(models.Model):
             orden_secuencia__gt=self.etapa_actual.orden_secuencia,
         ).order_by('orden_secuencia').first()
 
+    def obtener_etapa_anterior(self):
+        return Etapa.objects.filter(
+            plantilla=self.plantilla,
+            orden_secuencia__lt=self.etapa_actual.orden_secuencia,
+        ).order_by('-orden_secuencia').first()
+
+    def ultimo_archivo_diseno(self):
+        return self.archivos_diseno.first()
+
     def porcentaje_avance(self):
         if self.estado_general == 'TERMINADA':
             return 100
+        if self.estado_general == 'ANULADA':
+            return 0
         total = self.plantilla.etapas.count()
         if total == 0:
             return 0
@@ -121,13 +163,24 @@ class ArchivoDiseno(models.Model):
         unique_together = ('orden', 'version')
         ordering = ['-version']
 
+    @property
+    def es_imagen(self):
+        ext = os.path.splitext(self.nombre_original)[1].lower()
+        return ext in ('.jpg', '.jpeg', '.png', '.webp')
+
     def __str__(self):
         return f"Orden {self.orden.codigo_orden} - v{self.version} ({self.nombre_original})"
 
 
 class AuditoriaEstado(models.Model):
     id_log = models.BigAutoField(primary_key=True)
-    orden = models.ForeignKey(OrdenTrabajo, on_delete=models.RESTRICT, related_name='historial_estados')
+    orden = models.ForeignKey(
+        OrdenTrabajo,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name='historial_estados',
+    )
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.RESTRICT, related_name='acciones_auditoria')
     etapa_origen = models.ForeignKey(
         Etapa,
@@ -136,8 +189,14 @@ class AuditoriaEstado(models.Model):
         blank=True,
         related_name='auditorias_origen',
     )
-    etapa_destino = models.ForeignKey(Etapa, on_delete=models.RESTRICT, related_name='auditorias_destino')
-    accion = models.CharField(max_length=50, default='AVANCE_ETAPA')
+    etapa_destino = models.ForeignKey(
+        Etapa,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name='auditorias_destino',
+    )
+    accion = models.CharField(max_length=50, default='AVANCE_ETAPA', db_index=True)
     observacion = models.CharField(max_length=255, blank=True)
     fecha_hora = models.DateTimeField(auto_now_add=True, db_index=True)
 
@@ -148,6 +207,7 @@ class AuditoriaEstado(models.Model):
         ordering = ['-fecha_hora']
         indexes = [
             models.Index(fields=['orden', 'fecha_hora']),
+            models.Index(fields=['accion', 'fecha_hora']),
         ]
 
     def save(self, *args, **kwargs):
@@ -159,4 +219,5 @@ class AuditoriaEstado(models.Model):
         raise ValueError('Los registros de auditoría son inmutables y no pueden eliminarse.')
 
     def __str__(self):
-        return f"[{self.fecha_hora:%Y-%m-%d %H:%M}] {self.orden.codigo_orden} por {self.usuario.username}"
+        ref = self.orden.codigo_orden if self.orden else 'SISTEMA'
+        return f"[{self.fecha_hora:%Y-%m-%d %H:%M}] {ref} ({self.accion}) por {self.usuario.username}"

@@ -108,6 +108,8 @@ AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = 0.25  # 15 minutos de bloqueo
 AXES_RESET_ON_SUCCESS = True
 AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
+AXES_HTTP_RESPONSE_CODE = 429
+AXES_LOCKOUT_TEMPLATE = 'errores/429.html'
 
 # Idioma y zona horaria de Chile
 LANGUAGE_CODE = 'es-cl'

@@ -1,98 +1,576 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="dark">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#0f172a">
-    <title>{% block title %}KotoduoOrganizer{% endblock %}</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        body { -webkit-tap-highlight-color: transparent; }
-        .touch-btn { min-height: 48px; min-width: 48px; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>{% block title %}KotoduoOrganizer{% endblock %}</title>
+
+  <!-- Aplica tema antes de pintar para evitar parpadeos (Oscuro por defecto) -->
+  <script>
+    (function () {
+      const temaGuardado = localStorage.getItem('kotoduo_theme');
+      if (temaGuardado === 'light') {
+        document.documentElement.classList.remove('dark');
+      } else {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
+
+  <!-- Tipografía limpia Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS con modo oscuro por clase -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Íconos vectoriales finos Lucide -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .touch-btn { min-height: 48px; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans">
+<body
+  class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased transition-colors duration-200"
+  {% block body_attrs %}{% endblock %}
+>
 
-    <!-- Aviso automático si el celular pierde señal Wi-Fi en el taller -->
-    <div id="banner-offline" class="hidden bg-red-600 text-white text-center text-sm font-bold py-2 px-4 sticky top-0 z-50">
-        Sin conexión a internet. Reconecta el Wi-Fi o datos móviles para guardar cambios.
-    </div>
+  <!-- Aviso global sin conexión -->
+  <div id="banner-offline" class="hidden fixed top-0 inset-x-0 z-50 bg-amber-500 text-slate-950 text-xs sm:text-sm font-semibold py-2 px-4 text-center shadow-lg">
+    Sin conexión a internet. Reconectando con el servidor del taller...
+  </div>
 
-    {% if user.is_authenticated %}
-    <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-40 shadow-md">
-        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-black text-white text-lg">
-                    K
-                </div>
-                <div>
-                    <a href="{% url 'redireccion_rol' %}" class="font-bold text-white text-base leading-tight block">
-                        KotoduoOrganizer
-                    </a>
-                    <span class="text-xs text-slate-400">
-                        {{ user.get_full_name|default:user.username }} ·
-                        <span class="text-indigo-400 font-semibold">{{ user.get_rol_display }}</span>
-                    </span>
-                </div>
-            </div>
+  <!-- Pastilla discreta de nuevos cambios (Polling cada 25 s) -->
+  <div id="banner-pulso" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50">
+    <button
+      type="button"
+      onclick="window.location.reload()"
+      class="flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-xl shadow-indigo-900/30 transition"
+    >
+      <span class="w-2 h-2 rounded-full bg-emerald-300 animate-pulse"></span>
+      <span>Hay actualizaciones en el taller · Toca para recargar</span>
+    </button>
+  </div>
 
-            <nav class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-                {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
-                    <a href="{% url 'tablero_admin' %}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium">Tablero</a>
-                    <a href="{% url 'panel_alertas' %}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium text-amber-400">Alertas</a>
-                    <a href="{% url 'vista_vendedor' %}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium">Consulta</a>
-                {% endif %}
+  {% if user.is_authenticated %}
+  {% with url_actual=request.resolver_match.url_name %}
+  <div class="min-h-screen flex flex-col lg:flex-row">
 
-                {% if user.rol == 'ADMIN' %}
-                    <a href="{% url 'vista_auditoria' %}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium text-cyan-400">Auditoría</a>
-                    <a href="{% url 'gestionar_usuarios' %}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium">Usuarios</a>
-                {% endif %}
-
-                {% if user.rol == 'OPERARIO' %}
-                    <a href="{% url 'bandeja_operario' %}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium">Mi Bandeja</a>
-                {% endif %}
-
-                <a href="{% url 'logout' %}" class="px-3 py-2 rounded-lg bg-red-600/20 text-red-400 border border-red-500/30 hover:bg-red-600 hover:text-white font-semibold">
-                    Salir
-                </a>
-            </nav>
+    <!-- BARRA LATERAL ESCRITORIO (PC) -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/95 z-30">
+      <!-- Marca -->
+      <div class="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800/80">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-extrabold text-lg shadow-sm shadow-indigo-600/30">
+          K
         </div>
-    </header>
-    {% endif %}
+        <div class="min-w-0">
+          <p class="font-bold text-sm tracking-tight text-slate-900 dark:text-white truncate">KotoduoOrganizer</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Gestión de Taller</p>
+        </div>
+      </div>
 
-    <!-- Mensajes del sistema -->
-    {% if messages %}
-    <div class="max-w-7xl w-full mx-auto px-4 pt-4 space-y-2">
+      <!-- Menú según rol (nombres humanos y claros) -->
+      <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
+          <a href="{% url 'tablero_admin' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'tablero_admin' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span>Resumen</span>
+          </a>
+          <a href="{% url 'vista_vendedor' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'vista_vendedor' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <i data-lucide="package" class="w-4 h-4"></i>
+            <span>Pedidos</span>
+          </a>
+          <a href="{% url 'panel_alertas' %}" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'panel_alertas' or url_actual == 'reportar_insumo' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <span class="flex items-center gap-3">
+              <i data-lucide="box" class="w-4 h-4"></i>
+              <span>Insumos</span>
+            </span>
+            <span data-badge-alertas class="hidden px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white"></span>
+          </a>
+          {% if user.rol == 'ADMIN' %}
+            <a href="{% url 'vista_auditoria' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'vista_auditoria' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+              <i data-lucide="history" class="w-4 h-4"></i>
+              <span>Historial</span>
+            </a>
+            <a href="{% url 'gestionar_usuarios' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'gestionar_usuarios' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+              <i data-lucide="users" class="w-4 h-4"></i>
+              <span>Equipo</span>
+            </a>
+          {% endif %}
+        {% elif user.rol == 'OPERARIO' %}
+          <a href="{% url 'bandeja_operario' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'bandeja_operario' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+            <span>Mi Taller</span>
+          </a>
+          <a href="{% url 'reportar_insumo' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'reportar_insumo' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            <span>Reportar Insumo</span>
+          </a>
+        {% elif user.rol == 'VENDEDOR' %}
+          <a href="{% url 'vista_vendedor' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'vista_vendedor' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <i data-lucide="search" class="w-4 h-4"></i>
+            <span>Pedidos</span>
+          </a>
+        {% endif %}
+
+        <div class="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800/80">
+          <a href="{% url 'mi_perfil' %}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition {% if url_actual == 'mi_perfil' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70{% endif %}">
+            <i data-lucide="user-cog" class="w-4 h-4"></i>
+            <span>Mi Cuenta</span>
+          </a>
+        </div>
+      </nav>
+
+      <!-- Tarjeta de usuario inferior -->
+      <div class="p-3 border-t border-slate-200 dark:border-slate-800/80">
+        <div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-slate-900 dark:text-white truncate">{{ user.get_full_name|default:user.username }}</p>
+            <p class="text-[11px] text-indigo-600 dark:text-indigo-400 truncate">{{ user.get_rol_display }}</p>
+          </div>
+          <a href="{% url 'logout' %}" title="Cerrar sesión" class="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-500/10 transition">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- COLUMNA PRINCIPAL -->
+    <div class="flex-1 flex flex-col lg:pl-64 min-w-0">
+
+      <!-- CABECERA SUPERIOR SUTIL (Sol/Luna + Campana + Perfil) -->
+      <header class="sticky top-0 z-20 h-16 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3">
+        <!-- Logo compacto solo en móvil -->
+        <div class="flex items-center gap-2.5 lg:hidden min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-extrabold text-sm shrink-0">
+            K
+          </div>
+          <div class="min-w-0">
+            <p class="font-bold text-sm text-slate-900 dark:text-white truncate leading-tight">Kotoduo</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-tight">{{ user.get_rol_display }}</p>
+          </div>
+        </div>
+
+        <!-- Título de vista en PC -->
+        <div class="hidden lg:flex items-center gap-2.5">
+          <h1 class="text-base font-semibold text-slate-900 dark:text-white">
+            {% block page_title %}Panel de Gestión{% endblock %}
+          </h1>
+          <span id="indicador-en-vivo" class="hidden items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            En vivo
+          </span>
+        </div>
+
+        <!-- Controles sutiles a la derecha -->
+        <div class="flex items-center gap-2">
+          <!-- Botón sutil Sol / Luna -->
+          <button
+            type="button"
+            onclick="KotoduoUI.toggleTheme()"
+            aria-label="Cambiar tema claro u oscuro"
+            title="Cambiar entre modo oscuro y claro"
+            class="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition"
+          >
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+            <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+          </button>
+
+          <!-- Campana sutil de alertas (Admin y Producción) -->
+          {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
+          <a
+            href="{% url 'panel_alertas' %}"
+            aria-label="Alertas de insumos"
+            title="Alertas de insumos"
+            class="relative w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition"
+          >
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            <span data-dot-alertas class="hidden absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900"></span>
+          </a>
+          {% endif %}
+
+          <!-- Acceso rápido a Mi Cuenta -->
+          <a
+            href="{% url 'mi_perfil' %}"
+            title="Mi cuenta y contraseña"
+            class="h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 flex items-center gap-2 transition"
+          >
+            <span class="w-6 h-6 rounded-lg bg-indigo-600/15 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 text-xs font-bold flex items-center justify-center uppercase">
+              {{ user.first_name|default:user.username|slice:":1" }}
+            </span>
+            <span class="hidden sm:inline text-xs font-medium text-slate-700 dark:text-slate-200 max-w-[110px] truncate">
+              {{ user.first_name|default:user.username }}
+            </span>
+          </a>
+
+          <!-- Salir visible en móvil -->
+          <a
+            href="{% url 'logout' %}"
+            title="Cerrar sesión"
+            class="lg:hidden w-10 h-10 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center transition"
+          >
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </a>
+        </div>
+      </header>
+
+      <!-- MENSAJES DEL SERVIDOR (Toast / Alertas) -->
+      {% if messages %}
+      <div class="px-4 sm:px-6 pt-4 max-w-7xl w-full mx-auto space-y-2">
         {% for message in messages %}
-            <div class="p-3 rounded-xl text-sm font-semibold border
-                {% if message.tags == 'success' %}bg-emerald-950/80 border-emerald-500 text-emerald-200
-                {% elif message.tags == 'error' %}bg-red-950/80 border-red-500 text-red-200
-                {% else %}bg-amber-950/80 border-amber-500 text-amber-200{% endif %}">
-                {{ message }}
-            </div>
+        <div class="flex items-start justify-between gap-3 px-4 py-3 rounded-xl border text-sm font-medium shadow-sm
+          {% if message.tags == 'error' %}bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-200
+          {% elif message.tags == 'warning' %}bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-200
+          {% elif message.tags == 'info' %}bg-sky-50 border-sky-200 text-sky-800 dark:bg-sky-500/10 dark:border-sky-500/30 dark:text-sky-200
+          {% else %}bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200{% endif %}">
+          <span>{{ message }}</span>
+          <button type="button" onclick="this.parentElement.remove()" class="opacity-60 hover:opacity-100 shrink-0">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
         {% endfor %}
-    </div>
-    {% endif %}
+      </div>
+      {% endif %}
 
-    <main class="flex-1 w-full max-w-7xl mx-auto px-4 py-5">
+      <!-- CONTENIDO DE CADA PANTALLA -->
+      <main class="flex-1 px-4 sm:px-6 py-5 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
         {% block content %}{% endblock %}
-    </main>
+      </main>
+    </div>
 
-    <script>
-        function actualizarEstadoRed() {
-            const banner = document.getElementById('banner-offline');
-            if (!navigator.onLine) {
-                banner.classList.remove('hidden');
-            } else {
-                banner.classList.add('hidden');
-            }
-        }
-        window.addEventListener('online', actualizarEstadoRed);
-        window.addEventListener('offline', actualizarEstadoRed);
-        actualizarEstadoRed();
-        document.querySelectorAll('.barra-avance').forEach(el => {
-            el.style.width = (el.dataset.avance || 0) + '%';
+    <!-- BARRA DE NAVEGACIÓN INFERIOR MÓVIL (Estilo limpio y sutil) -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-2 py-1.5">
+      <div class="flex items-center justify-around max-w-md mx-auto">
+        {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
+          <a href="{% url 'tablero_admin' %}" class="flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[11px] font-medium {% if url_actual == 'tablero_admin' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="layout-dashboard" class="w-5 h-5 mb-0.5"></i>
+            <span>Resumen</span>
+          </a>
+          <a href="{% url 'vista_vendedor' %}" class="flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[11px] font-medium {% if url_actual == 'vista_vendedor' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="package" class="w-5 h-5 mb-0.5"></i>
+            <span>Pedidos</span>
+          </a>
+          <a href="{% url 'panel_alertas' %}" class="relative flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[11px] font-medium {% if url_actual == 'panel_alertas' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="box" class="w-5 h-5 mb-0.5"></i>
+            <span>Insumos</span>
+            <span data-dot-alertas class="hidden absolute top-1 right-2 w-2 h-2 rounded-full bg-rose-500"></span>
+          </a>
+          {% if user.rol == 'ADMIN' %}
+            <a href="{% url 'vista_auditoria' %}" class="flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[11px] font-medium {% if url_actual == 'vista_auditoria' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+              <i data-lucide="history" class="w-5 h-5 mb-0.5"></i>
+              <span>Historial</span>
+            </a>
+            <a href="{% url 'gestionar_usuarios' %}" class="flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[11px] font-medium {% if url_actual == 'gestionar_usuarios' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+              <i data-lucide="users" class="w-5 h-5 mb-0.5"></i>
+              <span>Equipo</span>
+            </a>
+          {% endif %}
+        {% elif user.rol == 'OPERARIO' %}
+          <a href="{% url 'bandeja_operario' %}" class="flex flex-col items-center justify-center py-1 px-4 rounded-xl text-[11px] font-medium {% if url_actual == 'bandeja_operario' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="clipboard-list" class="w-5 h-5 mb-0.5"></i>
+            <span>Mi Taller</span>
+          </a>
+          <a href="{% url 'reportar_insumo' %}" class="flex flex-col items-center justify-center py-1 px-4 rounded-xl text-[11px] font-medium {% if url_actual == 'reportar_insumo' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="alert-triangle" class="w-5 h-5 mb-0.5"></i>
+            <span>Insumos</span>
+          </a>
+          <a href="{% url 'mi_perfil' %}" class="flex flex-col items-center justify-center py-1 px-4 rounded-xl text-[11px] font-medium {% if url_actual == 'mi_perfil' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="user-cog" class="w-5 h-5 mb-0.5"></i>
+            <span>Cuenta</span>
+          </a>
+        {% elif user.rol == 'VENDEDOR' %}
+          <a href="{% url 'vista_vendedor' %}" class="flex flex-col items-center justify-center py-1 px-6 rounded-xl text-[11px] font-medium {% if url_actual == 'vista_vendedor' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="search" class="w-5 h-5 mb-0.5"></i>
+            <span>Pedidos</span>
+          </a>
+          <a href="{% url 'mi_perfil' %}" class="flex flex-col items-center justify-center py-1 px-6 rounded-xl text-[11px] font-medium {% if url_actual == 'mi_perfil' %}text-indigo-600 dark:text-indigo-400{% else %}text-slate-500 dark:text-slate-400{% endif %}">
+            <i data-lucide="user-cog" class="w-5 h-5 mb-0.5"></i>
+            <span>Mi Cuenta</span>
+          </a>
+        {% endif %}
+      </div>
+    </nav>
+
+  </div>
+  {% endwith %}
+  {% else %}
+  <!-- CONTENEDOR LIMPIO PARA LOGIN Y PÁGINAS PÚBLICAS -->
+  <div class="min-h-screen flex flex-col">
+    <div class="fixed top-4 right-4 z-30">
+      <button
+        type="button"
+        onclick="KotoduoUI.toggleTheme()"
+        aria-label="Cambiar tema claro u oscuro"
+        title="Cambiar entre modo oscuro y claro"
+        class="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/90 hover:bg-slate-100 dark:bg-slate-900/90 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shadow-sm transition"
+      >
+        <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+        <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+      </button>
+    </div>
+    <main class="flex-1 flex items-center justify-center p-4">
+      {% block auth_content %}{% endblock %}
+    </main>
+  </div>
+  {% endif %}
+
+  <!-- MODAL GLOBAL DE ADVERTENCIA AL CANCELAR FORMULARIOS CON DATOS -->
+  <div id="modal-cancelar-global" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+      <div class="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+      </div>
+      <h3 class="text-base font-bold text-slate-900 dark:text-white">¿Salir sin guardar?</h3>
+      <p class="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
+        Si cierras este formulario ahora, se perderá toda la información que ingresaste.
+      </p>
+      <div class="mt-5 flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          onclick="KotoduoUI.cerrarConfirmacionCancelar()"
+          class="px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          Seguir editando
+        </button>
+        <button
+          type="button"
+          id="btn-confirmar-descartar"
+          class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white transition"
+        >
+          Descartar y salir
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOTOR GLOBAL DE INTERFAZ KOTODUO -->
+  <script>
+    window.KotoduoUI = (function () {
+      let accionDescartar = null;
+      let marcaPulsoInicial = null;
+      const formulariosModificados = new Set();
+
+      const patronesSensibles = [
+        { regex: /(\$\s*\d|\b\d{1,3}(?:\.\d{3})+\s*(?:clp|pesos|usd)\b|\b(?:clp|usd)\s*\d)/i, msg: 'No ingreses montos ni precios en el taller.' },
+        { regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/, msg: 'Ley 19.628: no se permiten correos de clientes.' },
+        { regex: /(?:\+?56\s*9\s*\d{4}\s*\d{4}|\b9\s?\d{4}[\s-]?\d{4}\b)/, msg: 'Ley 19.628: no se permiten teléfonos de clientes.' },
+        { regex: /\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b/, msg: 'Ley 19.628: no se permiten RUT de clientes.' },
+      ];
+
+      function toggleTheme() {
+        const esOscuro = document.documentElement.classList.toggle('dark');
+        localStorage.setItem('kotoduo_theme', esOscuro ? 'dark' : 'light');
+      }
+
+      function togglePasswordVisibility(inputId, btn) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        const mostrar = input.type === 'password';
+        input.type = mostrar ? 'text' : 'password';
+        btn.innerHTML = mostrar
+          ? '<i data-lucide="eye-off" class="w-4 h-4"></i>'
+          : '<i data-lucide="eye" class="w-4 h-4"></i>';
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function initProgressBars() {
+        document.querySelectorAll('[data-avance]').forEach((el) => {
+          const val = Math.min(100, Math.max(0, parseInt(el.getAttribute('data-avance') || '0', 10)));
+          el.style.width = val + '%';
         });
-    </script>
+      }
+
+      function initFormTracking() {
+        document.querySelectorAll('form[data-track-dirty="true"]').forEach((form) => {
+          const id = form.id || ('f_' + Math.random().toString(36).slice(2));
+          form.id = id;
+          form.addEventListener('input', () => formulariosModificados.add(id));
+          form.addEventListener('change', () => formulariosModificados.add(id));
+        });
+      }
+
+      function confirmarCancelar(formId, onConfirmar) {
+        const form = document.getElementById(formId);
+        const tieneDatos = formulariosModificados.has(formId);
+        if (!tieneDatos) {
+          if (form) form.reset();
+          onConfirmar();
+          return;
+        }
+        accionDescartar = () => {
+          formulariosModificados.delete(formId);
+          if (form) form.reset();
+          onConfirmar();
+        };
+        document.getElementById('modal-cancelar-global').classList.remove('hidden');
+      }
+
+      function cerrarConfirmacionCancelar() {
+        accionDescartar = null;
+        document.getElementById('modal-cancelar-global').classList.add('hidden');
+      }
+
+      function initPasswordMeters() {
+        document.querySelectorAll('input[data-password-meter]').forEach((input) => {
+          const target = document.getElementById(input.getAttribute('data-password-meter'));
+          if (!target) return;
+          const evaluar = () => {
+            const v = input.value || '';
+            let pts = 0;
+            if (v.length >= 8) pts++;
+            if (/[A-Z]/.test(v)) pts++;
+            if (/[a-z]/.test(v)) pts++;
+            if (/\d/.test(v)) pts++;
+            if (/[^A-Za-z0-9]/.test(v)) pts++;
+
+            let label = 'Muy débil', color = 'bg-rose-500', textCol = 'text-rose-500', pct = 20;
+            if (!v.length) {
+              target.innerHTML = '';
+              return;
+            } else if (pts <= 2) {
+              label = 'Débil'; color = 'bg-rose-500'; textCol = 'text-rose-500'; pct = 30;
+            } else if (pts === 3) {
+              label = 'Media'; color = 'bg-amber-500'; textCol = 'text-amber-500'; pct = 65;
+            } else {
+              label = 'Segura'; color = 'bg-emerald-500'; textCol = 'text-emerald-500'; pct = 100;
+            }
+            target.innerHTML = `
+              <div class="mt-1.5 space-y-1">
+                <div class="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div class="h-full ${color} transition-all duration-200" style="width:${pct}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="${textCol} font-semibold">Seguridad: ${label}</span>
+                  <span class="text-slate-500 dark:text-slate-400">8+ car., Mayús., Minús., Núm.</span>
+                </div>
+              </div>
+            `;
+          };
+          input.addEventListener('input', evaluar);
+        });
+      }
+
+      function initSensitiveGuards() {
+        document.querySelectorAll('[data-no-sensible="true"]').forEach((campo) => {
+          const aviso = document.createElement('p');
+          aviso.className = 'hidden mt-1 text-xs font-medium text-rose-600 dark:text-rose-400';
+          campo.insertAdjacentElement('afterend', aviso);
+          campo.addEventListener('input', () => {
+            const val = campo.value || '';
+            const encontrado = patronesSensibles.find((p) => p.regex.test(val));
+            if (encontrado) {
+              aviso.textContent = encontrado.msg;
+              aviso.classList.remove('hidden');
+              campo.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+            } else {
+              aviso.classList.add('hidden');
+              campo.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+            }
+          });
+        });
+      }
+
+      function initCharCounters() {
+        document.querySelectorAll('[data-counter]').forEach((campo) => {
+          const target = document.getElementById(campo.getAttribute('data-counter'));
+          const max = campo.getAttribute('maxlength') || '';
+          if (!target || !max) return;
+          const actualizar = () => {
+            target.textContent = `${campo.value.length}/${max}`;
+          };
+          campo.addEventListener('input', actualizar);
+          actualizar();
+        });
+      }
+
+      function initOfflineDetection() {
+        const banner = document.getElementById('banner-offline');
+        if (!banner) return;
+        const refrescar = () => banner.classList.toggle('hidden', navigator.onLine);
+        window.addEventListener('online', refrescar);
+        window.addEventListener('offline', refrescar);
+        refrescar();
+      }
+
+      function initPolling() {
+        const urlPulso = document.body.getAttribute('data-pulso-url');
+        if (!urlPulso) return;
+        const indicador = document.getElementById('indicador-en-vivo');
+        if (indicador) indicador.classList.replace('hidden', 'inline-flex');
+
+        const consultar = async () => {
+          if (document.hidden || !navigator.onLine) return;
+          try {
+            const resp = await fetch(urlPulso, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!resp.ok) return;
+            const data = await resp.json();
+
+            const alertas = data.alertas_abiertas || 0;
+            document.querySelectorAll('[data-badge-alertas]').forEach((b) => {
+              b.textContent = alertas;
+              b.classList.toggle('hidden', alertas === 0);
+            });
+            document.querySelectorAll('[data-dot-alertas]').forEach((d) => {
+              d.classList.toggle('hidden', alertas === 0);
+            });
+
+            if (marcaPulsoInicial === null) {
+              marcaPulsoInicial = data.ultima_marca;
+            } else if (data.ultima_marca && data.ultima_marca !== marcaPulsoInicial) {
+              document.getElementById('banner-pulso').classList.remove('hidden');
+            }
+          } catch (_) {}
+        };
+
+        consultar();
+        setInterval(consultar, 25000);
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        if (window.lucide) lucide.createIcons();
+        initProgressBars();
+        initFormTracking();
+        initPasswordMeters();
+        initSensitiveGuards();
+        initCharCounters();
+        initOfflineDetection();
+        initPolling();
+
+        const btnConfirmar = document.getElementById('btn-confirmar-descartar');
+        if (btnConfirmar) {
+          btnConfirmar.addEventListener('click', () => {
+            const fn = accionDescartar;
+            cerrarConfirmacionCancelar();
+            if (typeof fn === 'function') fn();
+          });
+        }
+      });
+
+      return {
+        toggleTheme,
+        togglePasswordVisibility,
+        confirmarCancelar,
+        cerrarConfirmacionCancelar,
+      };
+    })();
+  </script>
+  {% block extra_js %}{% endblock %}
 </body>
 </html>

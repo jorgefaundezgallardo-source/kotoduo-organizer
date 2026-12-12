@@ -1,69 +1,429 @@
 {% extends 'base.html' %}
-{% block title %}Gestión de Usuarios - KotoduoOrganizer{% endblock %}
+{% block title %}Equipo · KotoduoOrganizer{% endblock %}
+{% block page_title %}Equipo de Taller{% endblock %}
 
 {% block content %}
-<div class="max-w-5xl mx-auto space-y-5">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <span class="text-xs uppercase tracking-wider text-indigo-400 font-bold">Política RBAC y Ciclo de Vida de Cuentas</span>
-        <h1 class="text-2xl font-black text-white">Administración de Usuarios</h1>
-        <p class="text-xs text-slate-400 mt-1">
-            Desactivación lógica (preserva la trazabilidad en auditoría) y restablecimiento seguro de contraseñas con Argon2.
-        </p>
+<div class="space-y-6">
+
+  <!-- Cabecera y botones principales -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Equipo y Accesos</h2>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+        Crea cuentas, cambia a un trabajador de sector o restablece su contraseña cuando lo necesite.
+      </p>
     </div>
 
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-        <table class="w-full text-left text-xs sm:text-sm">
-            <thead class="text-slate-400 border-b border-slate-800">
-                <tr>
-                    <th class="py-3 pr-3">Usuario</th>
-                    <th class="py-3 pr-3">Nombre</th>
-                    <th class="py-3 pr-3">Rol RBAC</th>
-                    <th class="py-3 pr-3">Área</th>
-                    <th class="py-3 pr-3">Estado</th>
-                    <th class="py-3">Acciones de Seguridad</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800">
-                {% for u in usuarios %}
-                <tr>
-                    <td class="py-3 pr-3 font-mono font-bold text-indigo-300">{{ u.username }}</td>
-                    <td class="py-3 pr-3 text-white">{{ u.get_full_name|default:"-" }}</td>
-                    <td class="py-3 pr-3">{{ u.get_rol_display }}</td>
-                    <td class="py-3 pr-3 text-slate-400">{{ u.get_area_especialidad_display }}</td>
-                    <td class="py-3 pr-3">
-                        {% if u.is_active %}
-                            <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">Activa</span>
-                        {% else %}
-                            <span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-xs font-bold">Desactivada</span>
-                        {% endif %}
-                    </td>
-                    <td class="py-3">
-                        <div class="flex flex-wrap items-center gap-2">
-                            {% if u != request.user %}
-                            <form method="post" action="{% url 'alternar_estado_usuario' u.id %}">
-                                {% csrf_token %}
-                                <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold
-                                    {% if u.is_active %}bg-red-600/20 text-red-300 border border-red-500/40 hover:bg-red-600 hover:text-white
-                                    {% else %}bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-600 hover:text-white{% endif %}">
-                                    {% if u.is_active %}Desactivar{% else %}Activar{% endif %}
-                                </button>
-                            </form>
-                            {% endif %}
-
-                            <form method="post" action="{% url 'restablecer_clave_usuario' u.id %}" class="flex items-center gap-1">
-                                {% csrf_token %}
-                                <input type="password" name="nueva_clave" required minlength="8" placeholder="Nueva clave (8+)"
-                                    class="w-32 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                                <button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-xs font-semibold">
-                                    Cambiar Clave
-                                </button>
-                            </form>
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="flex flex-wrap items-center gap-2.5">
+      <button
+        type="button"
+        onclick="abrirModalEquipo('modal-csv')"
+        class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 transition"
+      >
+        <i data-lucide="upload" class="w-4 h-4"></i>
+        <span>Importar CSV</span>
+      </button>
+      <button
+        type="button"
+        onclick="abrirModalEquipo('modal-crear-usuario')"
+        class="touch-btn px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-md shadow-indigo-600/20 inline-flex items-center gap-2 transition"
+      >
+        <i data-lucide="user-plus" class="w-4 h-4"></i>
+        <span>Nuevo integrante</span>
+      </button>
     </div>
+  </div>
+
+  <!-- Lista de trabajadores -->
+  <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-sm">
+        <thead>
+          <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <th class="py-3.5 px-4">Integrante</th>
+            <th class="py-3.5 px-4">Rol</th>
+            <th class="py-3.5 px-4">Sector</th>
+            <th class="py-3.5 px-4">Estado</th>
+            <th class="py-3.5 px-4 text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
+          {% for u in usuarios %}
+          <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+            <td class="py-3.5 px-4">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-indigo-600/15 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 font-bold text-xs flex items-center justify-center uppercase shrink-0">
+                  {{ u.first_name|default:u.username|slice:":1" }}
+                </div>
+                <div class="min-w-0">
+                  <p class="font-semibold text-slate-900 dark:text-white truncate">
+                    {{ u.get_full_name|default:u.username }}
+                  </p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                    @{{ u.username }}{% if u.rut %} · {{ u.rut }}{% endif %}
+                  </p>
+                </div>
+              </div>
+            </td>
+
+            <td class="py-3.5 px-4 whitespace-nowrap">
+              <span class="px-2.5 py-1 rounded-lg text-xs font-semibold
+                {% if u.rol == 'ADMIN' %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300
+                {% elif u.rol == 'PRODUCCION' %}bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300
+                {% elif u.rol == 'OPERARIO' %}bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300
+                {% else %}bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300{% endif %}">
+                {{ u.get_rol_display }}
+              </span>
+            </td>
+
+            <td class="py-3.5 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">
+              {{ u.get_area_especialidad_display }}
+            </td>
+
+            <td class="py-3.5 px-4 whitespace-nowrap">
+              {% if u.is_active %}
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                Activo
+              </span>
+              {% else %}
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                Desactivado
+              </span>
+              {% endif %}
+            </td>
+
+            <td class="py-3.5 px-4 whitespace-nowrap">
+              <div class="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  data-action="{% url 'editar_usuario' u.id %}"
+                  data-username="{{ u.username }}"
+                  data-first-name="{{ u.first_name }}"
+                  data-last-name="{{ u.last_name }}"
+                  data-rut="{{ u.rut|default:'' }}"
+                  data-rol="{{ u.rol }}"
+                  data-area="{{ u.area_especialidad }}"
+                  onclick="abrirModalEditarUsuario(this)"
+                  class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition"
+                >
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  <span>Editar</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-action="{% url 'restablecer_clave_usuario' u.id %}"
+                  data-username="{{ u.username }}"
+                  onclick="abrirModalClave(this)"
+                  class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition"
+                >
+                  <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                  <span>Clave</span>
+                </button>
+
+                {% if u != request.user %}
+                <form
+                  method="post"
+                  action="{% url 'alternar_estado_usuario' u.id %}"
+                  data-confirm="{% if u.is_active %}¿Desactivar el acceso de {{ u.username }}? Su historial anterior se conservará intacto.{% else %}¿Reactivar el acceso de {{ u.username }}?{% endif %}"
+                >
+                  {% csrf_token %}
+                  <button
+                    type="submit"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition
+                      {% if u.is_active %}border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20
+                      {% else %}border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20{% endif %}"
+                  >
+                    {% if u.is_active %}Desactivar{% else %}Activar{% endif %}
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
 </div>
+
+<!-- MODAL: NUEVO INTEGRANTE -->
+<div id="modal-crear-usuario" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+  <div class="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl my-auto">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white">Nuevo integrante</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Agrega un trabajador y asigna su rol y sector.</p>
+      </div>
+      <button type="button" onclick="cerrarModalEquipoSeguro('form-crear-usuario', 'modal-crear-usuario')" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="form-crear-usuario" method="post" action="{% url 'crear_usuario' %}" data-track-dirty="true" class="space-y-4">
+      {% csrf_token %}
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Nombre *</label>
+          <input type="text" name="first_name" required maxlength="150" placeholder="ej. Camila" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Apellido *</label>
+          <input type="text" name="last_name" required maxlength="150" placeholder="ej. Rojas" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Usuario de acceso *</label>
+          <input type="text" name="username" required minlength="3" maxlength="50" placeholder="ej. op_camila" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">RUT (opcional)</label>
+          <input type="text" name="rut" maxlength="15" placeholder="ej. 19456789-2" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Rol</label>
+          <select name="rol" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            {% for codigo, nombre in roles %}
+            <option value="{{ codigo }}" {% if codigo == 'OPERARIO' %}selected{% endif %}>{{ nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Sector</label>
+          <select name="area_especialidad" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            {% for codigo, nombre in areas %}
+            <option value="{{ codigo }}">{{ nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label for="id_nuevo_pass" class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">
+          Contraseña inicial *
+        </label>
+        <div class="relative">
+          <input
+            id="id_nuevo_pass"
+            name="password"
+            type="password"
+            required
+            minlength="8"
+            data-password-meter="meter-crear-usuario"
+            placeholder="Mínimo 8 caracteres, mayúscula y número"
+            class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button type="button" onclick="KotoduoUI.togglePasswordVisibility('id_nuevo_pass', this)" class="absolute inset-y-0 right-2.5 px-2 flex items-center text-slate-400">
+            <i data-lucide="eye" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="meter-crear-usuario"></div>
+      </div>
+
+      <div class="pt-2 flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalEquipoSeguro('form-crear-usuario', 'modal-crear-usuario')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold">
+          Crear cuenta
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: EDITAR ROL / SECTOR -->
+<div id="modal-editar-usuario" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+  <div class="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl my-auto">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white">Editar integrante</h3>
+        <p id="editar-usuario-subtitulo" class="text-xs text-slate-500 dark:text-slate-400 font-mono"></p>
+      </div>
+      <button type="button" onclick="cerrarModalEquipoSeguro('form-editar-usuario', 'modal-editar-usuario')" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="form-editar-usuario" method="post" action="" data-track-dirty="true" class="space-y-4">
+      {% csrf_token %}
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Nombre</label>
+          <input id="edit_first_name" type="text" name="first_name" maxlength="150" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Apellido</label>
+          <input id="edit_last_name" type="text" name="last_name" maxlength="150" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">RUT</label>
+        <input id="edit_rut" type="text" name="rut" maxlength="15" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white" />
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Rol</label>
+          <select id="edit_rol" name="rol" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            {% for codigo, nombre in roles %}
+            <option value="{{ codigo }}">{{ nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Sector asignado</label>
+          <select id="edit_area" name="area_especialidad" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            {% for codigo, nombre in areas %}
+            <option value="{{ codigo }}">{{ nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="pt-2 flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalEquipoSeguro('form-editar-usuario', 'modal-editar-usuario')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold">
+          Guardar cambios
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: RESTABLECER CONTRASEÑA -->
+<div id="modal-clave-usuario" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Restablecer contraseña</h3>
+    <p id="clave-usuario-subtitulo" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+
+    <form id="form-clave-usuario" method="post" action="" data-track-dirty="true" class="mt-4 space-y-4">
+      {% csrf_token %}
+      <div>
+        <label for="id_reset_pass" class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">
+          Nueva contraseña *
+        </label>
+        <div class="relative">
+          <input
+            id="id_reset_pass"
+            name="nueva_clave"
+            type="password"
+            required
+            minlength="8"
+            data-password-meter="meter-reset-clave"
+            placeholder="Mínimo 8 caracteres, mayúscula y número"
+            class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white"
+          />
+          <button type="button" onclick="KotoduoUI.togglePasswordVisibility('id_reset_pass', this)" class="absolute inset-y-0 right-2.5 px-2 flex items-center text-slate-400">
+            <i data-lucide="eye" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="meter-reset-clave"></div>
+      </div>
+
+      <div class="flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalEquipoSeguro('form-clave-usuario', 'modal-clave-usuario')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold">
+          Actualizar clave
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: IMPORTAR EQUIPO POR CSV -->
+<div id="modal-csv" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="text-lg font-bold text-slate-900 dark:text-white">Carga masiva (CSV)</h3>
+      <button type="button" onclick="cerrarModalEquipo('modal-csv')" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+      Útil si necesitas incorporar varios trabajadores de una sola vez. Descarga la plantilla, complétala en Excel y súbela en formato CSV.
+    </p>
+
+    <a href="{% url 'descargar_plantilla_csv' %}" class="w-full py-2.5 px-4 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition">
+      <i data-lucide="download" class="w-4 h-4"></i>
+      <span>Descargar plantilla de ejemplo (.csv)</span>
+    </a>
+
+    <form method="post" action="{% url 'importar_usuarios_csv' %}" enctype="multipart/form-data" class="space-y-4 pt-1">
+      {% csrf_token %}
+      <input type="file" name="archivo_csv" accept=".csv" required class="w-full text-xs text-slate-500 dark:text-slate-400 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-200" />
+      <div class="flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalEquipo('modal-csv')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold">
+          Importar cuentas
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function abrirModalEquipo(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('hidden');
+  }
+
+  function cerrarModalEquipo(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  }
+
+  function cerrarModalEquipoSeguro(formId, modalId) {
+    KotoduoUI.confirmarCancelar(formId, () => cerrarModalEquipo(modalId));
+  }
+
+  function abrirModalEditarUsuario(btn) {
+    const form = document.getElementById('form-editar-usuario');
+    form.action = btn.dataset.action;
+    document.getElementById('editar-usuario-subtitulo').textContent = '@' + btn.dataset.username;
+    document.getElementById('edit_first_name').value = btn.dataset.firstName || '';
+    document.getElementById('edit_last_name').value = btn.dataset.lastName || '';
+    document.getElementById('edit_rut').value = btn.dataset.rut || '';
+    document.getElementById('edit_rol').value = btn.dataset.rol;
+    document.getElementById('edit_area').value = btn.dataset.area;
+    abrirModalEquipo('modal-editar-usuario');
+  }
+
+  function abrirModalClave(btn) {
+    const form = document.getElementById('form-clave-usuario');
+    form.action = btn.dataset.action;
+    document.getElementById('clave-usuario-subtitulo').textContent = 'Asignar nueva clave para @' + btn.dataset.username;
+    document.getElementById('id_reset_pass').value = '';
+    document.getElementById('meter-reset-clave').innerHTML = '';
+    abrirModalEquipo('modal-clave-usuario');
+  }
+
+  document.querySelectorAll('form[data-confirm]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      if (!window.confirm(form.getAttribute('data-confirm'))) {
+        e.preventDefault();
+      }
+    });
+  });
+</script>
 {% endblock %}

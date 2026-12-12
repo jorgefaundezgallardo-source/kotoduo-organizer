@@ -1,79 +1,100 @@
 {% extends 'base.html' %}
-{% block title %}Reportar Insumo Crítico - KotoduoOrganizer{% endblock %}
+{% block title %}Reportar Insumo · KotoduoOrganizer{% endblock %}
+{% block page_title %}Reportar Faltante{% endblock %}
 
 {% block content %}
-<div class="max-w-lg mx-auto">
-    <div class="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 shadow-xl">
-        <div class="mb-5">
-            <span class="text-xs uppercase tracking-wider text-amber-400 font-bold">Alerta Temprana de Taller</span>
-            <h1 class="text-2xl font-black text-white">Reportar Insumo Bajo</h1>
-            <p class="text-xs text-slate-400 mt-1">El aviso llegará de inmediato al panel de Administración y Producción.</p>
+<div class="max-w-xl mx-auto">
+  <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-sm space-y-5">
+    <div class="flex items-start gap-3">
+      <div class="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Avisar falta de material</h2>
+        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          El aviso llega de inmediato a Administración y Producción para gestionar reposición.
+        </p>
+      </div>
+    </div>
+
+    <form id="form-reportar-insumo" method="post" data-track-dirty="true" class="space-y-4">
+      {% csrf_token %}
+
+      <div>
+        <label for="id_insumo" class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">
+          Material o insumo *
+        </label>
+        <select id="id_insumo" name="insumo_id" required class="w-full px-3.5 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <option value="">Selecciona el material que está por agotarse...</option>
+          {% for ins in insumos %}
+          <option value="{{ ins.id }}" {% if ins.id in insumos_con_alerta %}disabled{% endif %}>
+            {{ ins.nombre }} ({{ ins.categoria }}){% if ins.id in insumos_con_alerta %} — Ya reportado{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          Si el material exacto no aparece aún, elige uno similar e indícalo en el comentario.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="id_urgencia" class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">
+            Nivel de urgencia
+          </label>
+          <select id="id_urgencia" name="urgencia" class="w-full px-3.5 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            <option value="MEDIA">Media (quedan pocos días)</option>
+            <option value="ALTA" selected>Alta (por agotarse hoy)</option>
+            <option value="CRITICA">Crítica (taller detenido)</option>
+          </select>
         </div>
 
-        <form method="post" class="space-y-4">
-            {% csrf_token %}
-            <div>
-                <label class="block text-sm font-bold text-slate-200 mb-2">Selecciona el Insumo Crítico *</label>
-                <select name="insumo_id" required
-                    class="w-full px-4 py-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-base">
-                    <option value="">-- Elegir insumo --</option>
-                    {% for ins in insumos %}
-                    <option value="{{ ins.id }}">{{ ins.nombre }} ({{ ins.categoria }})</option>
-                    {% endfor %}
-                </select>
-            </div>
+        <div>
+          <label for="id_orden" class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">
+            Pedido afectado (opcional)
+          </label>
+          <select id="id_orden" name="orden_id" class="w-full px-3.5 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            <option value="">Ninguno en particular</option>
+            {% for o in ordenes_activas %}
+            <option value="{{ o.id }}">{{ o.codigo_orden }} · {{ o.descripcion|truncatechars:32 }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
 
-            <div>
-                <label class="block text-sm font-bold text-slate-200 mb-2">Nivel de Urgencia</label>
-                <div class="grid grid-cols-3 gap-2">
-                    <label class="cursor-pointer">
-                        <input type="radio" name="urgencia" value="MEDIA" class="peer sr-only">
-                        <div class="touch-btn flex items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 font-bold text-sm peer-checked:border-amber-400 peer-checked:bg-amber-500/20 peer-checked:text-amber-300">
-                            Media
-                        </div>
-                    </label>
-                    <label class="cursor-pointer">
-                        <input type="radio" name="urgencia" value="ALTA" checked class="peer sr-only">
-                        <div class="touch-btn flex items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 font-bold text-sm peer-checked:border-orange-400 peer-checked:bg-orange-500/20 peer-checked:text-orange-300">
-                            Alta
-                        </div>
-                    </label>
-                    <label class="cursor-pointer">
-                        <input type="radio" name="urgencia" value="CRITICA" class="peer sr-only">
-                        <div class="touch-btn flex items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 font-bold text-sm peer-checked:border-red-500 peer-checked:bg-red-600/30 peer-checked:text-red-300">
-                            Crítica
-                        </div>
-                    </label>
-                </div>
-            </div>
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <label for="id_detalle" class="text-xs font-semibold uppercase text-slate-600 dark:text-slate-400">
+            Nota rápida (opcional)
+          </label>
+          <span id="cnt-det-alerta" class="text-[11px] text-slate-400 font-mono">0/250</span>
+        </div>
+        <textarea
+          id="id_detalle"
+          name="detalle"
+          rows="3"
+          maxlength="250"
+          data-no-sensible="true"
+          data-counter="cnt-det-alerta"
+          placeholder="ej. Queda menos de medio rollo en mesa de corte"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+        ></textarea>
+      </div>
 
-            <div>
-                <label class="block text-sm font-bold text-slate-200 mb-1">Orden Afectada (Opcional)</label>
-                <select name="orden_id" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm">
-                    <option value="">-- General / Ninguna específica --</option>
-                    {% for ord in ordenes_activas %}
-                    <option value="{{ ord.id }}">{{ ord.codigo_orden }} - {{ ord.descripcion }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-
-            <div>
-                <label class="block text-sm font-bold text-slate-200 mb-1">Observación Breve (Opcional)</label>
-                <input type="text" name="detalle" maxlength="255" placeholder="ej. Queda menos de 10% en el plotter"
-                    class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm">
-            </div>
-
-            <div class="flex flex-col gap-2 pt-2">
-                <button type="submit"
-                    class="touch-btn w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-lg">
-                    Notificar Urgencia Ahora
-                </button>
-                <a href="{% url 'redireccion_rol' %}"
-                    class="touch-btn flex items-center justify-center rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm">
-                    Cancelar y Volver
-                </a>
-            </div>
-        </form>
-    </div>
+      <div class="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
+        <button
+          type="button"
+          data-cancel-url="{% url 'redireccion_rol' %}"
+          onclick="KotoduoUI.confirmarCancelar('form-reportar-insumo', () => { window.location.href = this.dataset.cancelUrl; })"
+          class="touch-btn px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold shadow-sm transition">
+          Enviar alerta ahora
+        </button>
+      </div>
+    </form>
+  </div>
 </div>
 {% endblock %}

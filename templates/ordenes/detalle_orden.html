@@ -1,167 +1,414 @@
 {% extends 'base.html' %}
-{% block title %}Orden {{ orden.codigo_orden }} - KotoduoOrganizer{% endblock %}
+{% block title %}Orden {{ orden.codigo_orden }} · KotoduoOrganizer{% endblock %}
+{% block body_attrs %}data-pulso-url="{% url 'api_pulso_estado' %}"{% endblock %}
+{% block page_title %}Detalle · {{ orden.codigo_orden }}{% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto space-y-6">
-    <div class="flex items-center justify-between gap-2">
-        <a href="{% url 'redireccion_rol' %}" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200">
-            ← Volver
-        </a>
-        <span class="font-mono text-sm font-bold px-3 py-1 rounded-lg bg-indigo-600/20 text-indigo-300 border border-indigo-500/30">
-            {{ orden.codigo_orden }}
-        </span>
-    </div>
+<div class="max-w-5xl mx-auto space-y-6">
 
-    <!-- Tarjeta Principal -->
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-lg">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-                <h1 class="text-2xl font-black text-white">{{ orden.descripcion }}</h1>
-                <p class="text-sm text-slate-400 mt-1">
-                    Plantilla: <strong class="text-slate-200">{{ orden.plantilla.nombre_rubro }}</strong> ·
-                    Estado: <strong class="text-indigo-300">{{ orden.get_estado_general_display }}</strong>
-                </p>
-            </div>
-            {% if orden.diseno_aprobado %}
-                <span class="px-3 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/40">
-                    Diseño Aprobado {% if orden.aprobado_por %}por {{ orden.aprobado_por.get_full_name|default:orden.aprobado_por.username }}{% endif %}
-                </span>
-            {% else %}
-                <span class="px-3 py-1.5 rounded-full bg-red-500/20 text-red-300 text-xs font-bold border border-red-500/40">
-                    Pendiente Aprobación de Diseño
-                </span>
-            {% endif %}
-        </div>
+  <!-- Botón volver y cabecera de la orden -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <a href="{% url 'redireccion_rol' %}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 transition">
+      <i data-lucide="arrow-left" class="w-4 h-4"></i>
+      <span>Volver al panel</span>
+    </a>
 
-        <!-- Barra de progreso de etapas -->
-        <div>
-            <div class="flex justify-between text-xs text-slate-400 mb-1">
-                <span>Etapa actual: <strong class="text-white">{{ orden.etapa_actual.nombre_etapa }}</strong></span>
-                <span class="font-bold text-indigo-400">{{ orden.porcentaje_avance }}%</span>
-            </div>
-            <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
-                <div class="h-full bg-indigo-500 rounded-full transition-all barra-avance" data-avance="{{ orden.porcentaje_avance }}"></div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
-                {% for et in orden.plantilla.etapas.all %}
-                <div class="p-2.5 rounded-xl border text-xs
-                    {% if orden.estado_general == 'TERMINADA' or et.orden_secuencia < orden.etapa_actual.orden_secuencia %}
-                        bg-emerald-950/50 border-emerald-600/50 text-emerald-300
-                    {% elif et.id == orden.etapa_actual.id %}
-                        bg-indigo-950/70 border-indigo-500 text-white font-bold
-                    {% else %}
-                        bg-slate-950 border-slate-800 text-slate-500
-                    {% endif %}">
-                    {{ et.orden_secuencia }}. {{ et.nombre_etapa }}
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-
-        {% if orden.especificaciones %}
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
-            <h2 class="text-xs font-bold uppercase text-slate-400 mb-1">Especificaciones Técnicas</h2>
-            <p class="text-sm text-slate-200 whitespace-pre-line">{{ orden.especificaciones }}</p>
-        </div>
-        {% endif %}
-
-        <!-- Botones de acción rápida según rol -->
-        <div class="flex flex-wrap gap-2 pt-2">
-            {% if not orden.diseno_aprobado and user.rol == 'ADMIN' %}
-            <form method="post" action="{% url 'aprobar_diseno' orden.id %}">
-                {% csrf_token %}
-                <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
-                    Aprobar Diseño para Manufactura
-                </button>
-            </form>
-            {% endif %}
-
-            {% if orden.diseno_aprobado and orden.estado_general != 'TERMINADA' and user.rol != 'VENDEDOR' %}
-            <form method="post" action="{% url 'avanzar_etapa' orden.id %}">
-                {% csrf_token %}
-                <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
-                    Terminar Etapa y Derivar →
-                </button>
-            </form>
-            {% endif %}
-        </div>
-    </div>
-
-    <!-- Sección de Archivos de Diseño (Datos No Estructurados con Versionado) -->
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h2 class="text-lg font-bold text-white">Archivos de Diseño (Versiones Protegidas)</h2>
-
-        {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
-        <form method="post" action="{% url 'subir_archivo_diseno' orden.id %}" enctype="multipart/form-data"
-            class="bg-slate-950 border border-slate-800 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-            {% csrf_token %}
-            <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">Archivo (JPG, PNG, PDF · máx 5MB)</label>
-                <input type="file" name="archivo_diseno" required accept=".jpg,.jpeg,.png,.pdf"
-                    class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white file:font-semibold">
-            </div>
-            <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">Comentario de versión</label>
-                <input type="text" name="comentario" placeholder="ej. Ajuste de logo frontal"
-                    class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm">
-            </div>
-            <button type="submit" class="touch-btn px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
-                Subir Nueva Versión
-            </button>
-        </form>
-        {% endif %}
-
-        <div class="space-y-2">
-            {% for arch in orden.archivos_diseno.all %}
-            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-950 border border-slate-800 rounded-xl p-3">
-                <div>
-                    <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-xs font-bold mr-2">v{{ arch.version }}</span>
-                    <span class="font-semibold text-sm text-white">{{ arch.nombre_original }}</span>
-                    <p class="text-xs text-slate-400 mt-0.5">
-                        {{ arch.comentario }} · Subido el {{ arch.fecha_subida|date:"d/m/Y H:i" }}
-                    </p>
-                </div>
-                <a href="{% url 'ver_archivo_diseno' arch.id %}" target="_blank"
-                    class="touch-btn inline-flex items-center px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-xs border border-slate-700">
-                    Abrir / Descargar
-                </a>
-            </div>
-            {% empty %}
-            <p class="text-sm text-slate-500">No hay archivos de diseño cargados para esta orden.</p>
-            {% endfor %}
-        </div>
-    </div>
-
-    <!-- Bitácora Inmutable (Visible SOLO para Administrador - SEG-04) -->
-    {% if historial is not None %}
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <h2 class="text-lg font-bold text-white mb-1">Historial de Auditoría Inmutable</h2>
-        <p class="text-xs text-slate-400 mb-4">Visible solo para Administración con fines de trazabilidad operativa.</p>
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-                <thead class="text-slate-400 border-b border-slate-800">
-                    <tr>
-                        <th class="py-2 pr-3">Fecha y Hora</th>
-                        <th class="py-2 pr-3">Acción</th>
-                        <th class="py-2 pr-3">Usuario</th>
-                        <th class="py-2 pr-3">Etapa Destino</th>
-                        <th class="py-2">Detalle</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-800/70 text-slate-200">
-                    {% for log in historial %}
-                    <tr>
-                        <td class="py-2 pr-3 whitespace-nowrap font-mono">{{ log.fecha_hora|date:"d/m/Y H:i:s" }}</td>
-                        <td class="py-2 pr-3 font-bold text-indigo-300">{{ log.accion }}</td>
-                        <td class="py-2 pr-3">{{ log.usuario.username }}</td>
-                        <td class="py-2 pr-3">{{ log.etapa_destino.nombre_etapa }}</td>
-                        <td class="py-2 text-slate-400">{{ log.observacion }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+    {% if user.rol == 'ADMIN' and orden.estado_general != 'TERMINADA' and orden.estado_general != 'ANULADA' %}
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="abrirModal('modal-editar-orden')" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition">
+        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+        <span>Editar</span>
+      </button>
+      <button type="button" onclick="abrirModal('modal-anular-orden')" class="px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center gap-1.5 transition">
+        <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+        <span>Anular Orden</span>
+      </button>
     </div>
     {% endif %}
+  </div>
+
+  <!-- Aviso si está anulada -->
+  {% if orden.estado_general == 'ANULADA' %}
+  <div class="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 p-4 flex items-start gap-3">
+    <i data-lucide="ban" class="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5"></i>
+    <div>
+      <p class="text-sm font-bold text-rose-800 dark:text-rose-200">Esta orden fue anulada</p>
+      <p class="text-xs sm:text-sm text-rose-700 dark:text-rose-300 mt-0.5">Motivo: {{ orden.motivo_anulacion }}</p>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Aviso si requiere corrección de diseño -->
+  {% if orden.observacion_diseno and not orden.diseno_aprobado and orden.estado_general != 'ANULADA' %}
+  <div class="rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-4 flex items-start gap-3">
+    <i data-lucide="alert-circle" class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+    <div>
+      <p class="text-sm font-bold text-amber-900 dark:text-amber-200">Corrección de diseño solicitada</p>
+      <p class="text-xs sm:text-sm text-amber-800 dark:text-amber-300 mt-0.5">{{ orden.observacion_diseno }}</p>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Tarjeta principal de resumen y progreso -->
+  <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2.5 py-1 rounded-lg text-xs font-bold font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+            {{ orden.codigo_orden }}
+          </span>
+          {% if orden.prioridad == 'URGENTE' %}
+          <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+            Urgente
+          </span>
+          {% endif %}
+          <span class="px-2.5 py-1 rounded-full text-xs font-semibold
+            {% if orden.estado_general == 'TERMINADA' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300
+            {% elif orden.estado_general == 'ANULADA' %}bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300
+            {% elif orden.diseno_aprobado %}bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300
+            {% else %}bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300{% endif %}">
+            {{ orden.get_estado_general_display }} · {{ orden.etapa_actual.nombre_etapa }}
+          </span>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">{{ orden.descripcion }}</h2>
+        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          Ruta: <strong>{{ orden.plantilla.nombre_rubro }}</strong> ·
+          Cantidad: <strong>{{ orden.cantidad_unidades }} u.</strong>
+          {% if orden.fecha_compromiso %} · Entrega compromiso: <strong>{{ orden.fecha_compromiso|date:"d/m/Y" }}</strong>{% endif %}
+        </p>
+      </div>
+
+      <div class="text-left sm:text-right shrink-0">
+        <p class="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">{{ orden.porcentaje_avance }}%</p>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Avance productivo</p>
+      </div>
+    </div>
+
+    <!-- Barra y pasos de la plantilla -->
+    <div class="space-y-3">
+      <div class="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+        <div class="h-full rounded-full {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500{% elif orden.estado_general == 'ANULADA' %}bg-rose-500{% else %}bg-indigo-600{% endif %}" data-avance="{{ orden.porcentaje_avance }}"></div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {% for etapa in orden.plantilla.etapas.all %}
+        <div class="p-3 rounded-xl border text-xs flex items-center gap-2.5
+          {% if orden.estado_general == 'TERMINADA' or etapa.orden_secuencia < orden.etapa_actual.orden_secuencia %}
+            border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300
+          {% elif etapa.id == orden.etapa_actual.id %}
+            border-indigo-300 dark:border-indigo-500/50 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-200 font-semibold
+          {% else %}
+            border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 text-slate-500 dark:text-slate-400
+          {% endif %}">
+          <span class="w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0
+            {% if orden.estado_general == 'TERMINADA' or etapa.orden_secuencia < orden.etapa_actual.orden_secuencia %}
+              bg-emerald-500 text-white
+            {% elif etapa.id == orden.etapa_actual.id %}
+              bg-indigo-600 text-white
+            {% else %}
+              bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400
+            {% endif %}">
+            {{ etapa.orden_secuencia }}
+          </span>
+          <div class="min-w-0">
+            <p class="truncate">{{ etapa.nombre_etapa }}</p>
+            <p class="text-[10px] opacity-75">{{ etapa.get_nombre_area_display }}</p>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Especificaciones técnicas -->
+    <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+        Especificaciones Técnicas
+      </p>
+      <p class="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-line">
+        {{ orden.especificaciones|default:"Sin observaciones técnicas adicionales." }}
+      </p>
+    </div>
+
+    <!-- Botones de acción según rol y estado -->
+    {% if orden.estado_general != 'TERMINADA' and orden.estado_general != 'ANULADA' %}
+    <div class="flex flex-wrap items-center gap-2.5 pt-1">
+      {% if user.rol == 'ADMIN' and not orden.diseno_aprobado %}
+      <form method="post" action="{% url 'aprobar_diseno' orden.id %}" data-confirm="¿Aprobar el diseño para desbloquear la fabricación?">
+        {% csrf_token %}
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-sm transition">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>Aprobar Diseño para Manufactura</span>
+        </button>
+      </form>
+      {% endif %}
+
+      {% if user.rol == 'ADMIN' %}
+      <button type="button" onclick="abrirModal('modal-corregir-diseno')" class="touch-btn px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-sm font-semibold inline-flex items-center gap-2 transition">
+        <i data-lucide="message-square-warning" class="w-4 h-4"></i>
+        <span>Pedir Corrección de Diseño</span>
+      </button>
+      {% endif %}
+
+      {% if orden.diseno_aprobado %}
+        {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' or user.rol == 'OPERARIO' and orden.etapa_actual.nombre_area == user.area_especialidad %}
+        <form method="post" action="{% url 'avanzar_etapa' orden.id %}" data-confirm="¿Avanzar esta orden a su siguiente etapa?">
+          {% csrf_token %}
+          <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold inline-flex items-center gap-2 transition">
+            <span>Avanzar Etapa</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </form>
+        {% endif %}
+      {% endif %}
+
+      {% if user.rol == 'ADMIN' and orden.obtener_etapa_anterior %}
+      <form method="post" action="{% url 'revertir_etapa' orden.id %}" data-confirm="¿Devolver esta orden a la etapa anterior?">
+        {% csrf_token %}
+        <button type="submit" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold inline-flex items-center gap-2 transition">
+          <i data-lucide="undo-2" class="w-4 h-4"></i>
+          <span>Revertir Etapa</span>
+        </button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- ARCHIVOS DE DISEÑO (VERSIONES PROTEGIDAS) -->
+  <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm space-y-5">
+    <div>
+      <h3 class="text-base font-bold text-slate-900 dark:text-white">Archivos de Diseño (Versiones Protegidas)</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+        Validados con Pillow, renombrados con UUID y entregados solo a usuarios autenticados.
+      </p>
+    </div>
+
+    {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' %}
+    {% if orden.estado_general != 'ANULADA' %}
+    <form method="post" action="{% url 'subir_archivo_diseno' orden.id %}" enctype="multipart/form-data" class="grid grid-cols-1 md:grid-cols-12 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+      {% csrf_token %}
+      <div class="md:col-span-5">
+        <label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">
+          Archivo (JPG, PNG, PDF · máx 5 MB)
+        </label>
+        <input type="file" name="archivo_diseno" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs text-slate-500 dark:text-slate-400 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500" />
+      </div>
+      <div class="md:col-span-4">
+        <label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">
+          Comentario de versión
+        </label>
+        <input type="text" name="comentario" maxlength="200" placeholder="ej. Ajuste de logo frontal" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+      <div class="md:col-span-3 flex items-end">
+        <button type="submit" class="touch-btn w-full px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <span>Subir Versión</span>
+        </button>
+      </div>
+    </form>
+    {% endif %}
+    {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {% for arch in orden.archivos_diseno.all %}
+      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center gap-3.5">
+        {% if arch.es_imagen %}
+        <a href="{% url 'ver_archivo_diseno' arch.id %}" target="_blank" class="shrink-0">
+          <img src="{% url 'ver_archivo_diseno' arch.id %}" alt="{{ arch.nombre_original }}" class="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-slate-700" />
+        </a>
+        {% else %}
+        <div class="w-16 h-16 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+          <i data-lucide="file-text" class="w-7 h-7"></i>
+        </div>
+        {% endif %}
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+              v{{ arch.version }}
+            </span>
+            <p class="text-sm font-semibold text-slate-900 dark:text-white truncate">{{ arch.nombre_original }}</p>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{{ arch.comentario }}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">{{ arch.fecha_subida|date:"d/m/Y H:i" }}</p>
+        </div>
+        <a href="{% url 'ver_archivo_diseno' arch.id %}" target="_blank" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition">
+          Abrir
+        </a>
+      </div>
+      {% empty %}
+      <div class="sm:col-span-2 py-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-800 text-xs text-slate-400">
+        Aún no hay archivos de diseño cargados para esta orden.
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- HISTORIAL DE AUDITORÍA INMUTABLE (SOLO ADMINISTRADOR) -->
+  {% if historial is not None %}
+  <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm space-y-4">
+    <div>
+      <h3 class="text-base font-bold text-slate-900 dark:text-white">Historial de Auditoría Inmutable</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+        Visible exclusivamente para Administración con fines de trazabilidad operativa (protegido contra edición y borrado).
+      </p>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-xs sm:text-sm">
+        <thead>
+          <tr class="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <th class="py-2.5 pr-4">Fecha y Hora</th>
+            <th class="py-2.5 pr-4">Evento</th>
+            <th class="py-2.5 pr-4">Usuario</th>
+            <th class="py-2.5 pr-4">Etapa Destino</th>
+            <th class="py-2.5">Detalle</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
+          {% for log in historial %}
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+            <td class="py-3 pr-4 whitespace-nowrap text-slate-500 dark:text-slate-400 font-mono text-xs">{{ log.fecha_hora|date:"d/m/Y H:i:s" }}</td>
+            <td class="py-3 pr-4 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                {{ log.accion }}
+              </span>
+            </td>
+            <td class="py-3 pr-4 whitespace-nowrap font-medium text-slate-800 dark:text-slate-200">{{ log.usuario.username }}</td>
+            <td class="py-3 pr-4 whitespace-nowrap text-slate-600 dark:text-slate-300">{{ log.etapa_destino.nombre_etapa|default:"-" }}</td>
+            <td class="py-3 text-slate-600 dark:text-slate-300">{{ log.observacion }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="5" class="py-6 text-center text-slate-400 text-xs">Sin eventos registrados.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
 </div>
+
+<!-- MODALES DE ADMINISTRADOR -->
+{% if user.rol == 'ADMIN' %}
+<!-- Modal Editar Orden -->
+<div id="modal-editar-orden" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+  <div class="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl my-auto">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="text-lg font-bold text-slate-900 dark:text-white">Editar {{ orden.codigo_orden }}</h3>
+      <button type="button" onclick="cerrarModalSeguro('form-editar-orden', 'modal-editar-orden')" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="form-editar-orden" method="post" action="{% url 'editar_orden' orden.id %}" data-track-dirty="true" class="space-y-4">
+      {% csrf_token %}
+      <div>
+        <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Descripción *</label>
+        <input type="text" name="descripcion" value="{{ orden.descripcion }}" maxlength="200" data-no-sensible="true" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Unidades *</label>
+          <input type="number" name="cantidad_unidades" min="1" max="10000" value="{{ orden.cantidad_unidades }}" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Prioridad</label>
+          <select name="prioridad" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">
+            <option value="NORMAL" {% if orden.prioridad == 'NORMAL' %}selected{% endif %}>Normal</option>
+            <option value="URGENTE" {% if orden.prioridad == 'URGENTE' %}selected{% endif %}>Urgente</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Fecha entrega</label>
+          <input type="date" name="fecha_compromiso" value="{{ orden.fecha_compromiso|date:'Y-m-d' }}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-400 mb-1.5">Especificaciones</label>
+        <textarea name="especificaciones" rows="3" maxlength="1000" data-no-sensible="true" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white">{{ orden.especificaciones }}</textarea>
+      </div>
+
+      <div class="pt-2 flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalSeguro('form-editar-orden', 'modal-editar-orden')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold">
+          Guardar cambios
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Pedir Corrección de Diseño -->
+<div id="modal-corregir-diseno" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Solicitar Corrección de Diseño</h3>
+    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+      Esto pausará el avance de taller hasta subir la nueva versión y volver a aprobar.
+    </p>
+    <form id="form-corregir-diseno" method="post" action="{% url 'rechazar_diseno' orden.id %}" data-track-dirty="true" class="mt-4 space-y-4">
+      {% csrf_token %}
+      <textarea name="observacion_diseno" rows="3" maxlength="250" data-no-sensible="true" required placeholder="ej. Ajustar tamaño del escudo frontal y colores del borde" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white"></textarea>
+      <div class="flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalSeguro('form-corregir-diseno', 'modal-corregir-diseno')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold">
+          Registrar Corrección
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Anular Orden -->
+<div id="modal-anular-orden" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-3xl border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+    <h3 class="text-lg font-bold text-rose-700 dark:text-rose-400">Anular {{ orden.codigo_orden }}</h3>
+    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+      La orden no se elimina de la base de datos; queda marcada como ANULADA y el motivo se guarda en la bitácora inmutable.
+    </p>
+    <form id="form-anular-orden" method="post" action="{% url 'anular_orden' orden.id %}" data-track-dirty="true" class="mt-4 space-y-4">
+      {% csrf_token %}
+      <textarea name="motivo_anulacion" rows="3" maxlength="250" data-no-sensible="true" required placeholder="Indica el motivo de anulación (mínimo 5 caracteres)..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white"></textarea>
+      <div class="flex justify-end gap-2.5">
+        <button type="button" onclick="cerrarModalSeguro('form-anular-orden', 'modal-anular-orden')" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Cancelar
+        </button>
+        <button type="submit" class="touch-btn px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold">
+          Confirmar Anulación
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function abrirModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('hidden');
+  }
+
+  function cerrarModalSeguro(formId, modalId) {
+    KotoduoUI.confirmarCancelar(formId, () => {
+      const el = document.getElementById(modalId);
+      if (el) el.classList.add('hidden');
+    });
+  }
+
+  document.querySelectorAll('form[data-confirm]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      if (!window.confirm(form.getAttribute('data-confirm'))) {
+        e.preventDefault();
+      }
+    });
+  });
+</script>
 {% endblock %}

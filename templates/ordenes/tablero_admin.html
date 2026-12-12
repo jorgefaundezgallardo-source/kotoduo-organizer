@@ -1,171 +1,458 @@
 {% extends 'base.html' %}
-{% block title %}Tablero Kanban - KotoduoOrganizer{% endblock %}
+{% block title %}Resumen y Tablero · KotoduoOrganizer{% endblock %}
+{% block body_attrs %}data-pulso-url="{% url 'api_pulso_estado' %}"{% endblock %}
+{% block page_title %}Resumen de Producción{% endblock %}
 
 {% block content %}
 <div class="space-y-6">
-    <!-- Barra superior: Resumen y Alerta de Insumos -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-4">
-        <div>
-            <span class="text-xs uppercase tracking-wider text-indigo-400 font-bold">Control Operativo</span>
-            <h1 class="text-2xl font-black text-white">Tablero Kanban de Producción</h1>
-        </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-            {% if alertas_abiertas.count > 0 %}
-            <a href="{% url 'panel_alertas' %}"
-                class="touch-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm animate-pulse">
-                ! {{ alertas_abiertas.count }} Alerta{{ alertas_abiertas.count|pluralize }} de Insumos
-            </a>
+  <!-- Cabecera de bienvenida y botón Nueva Orden -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+        Control Operativo
+      </p>
+      <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        Tablero del Taller
+      </h2>
+    </div>
+    <div class="flex flex-wrap items-center gap-2.5">
+      {% if kpis.alertas > 0 %}
+      <a
+        href="{% url 'panel_alertas' %}"
+        class="touch-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-sm font-semibold hover:bg-rose-100 dark:hover:bg-rose-500/25 transition"
+      >
+        <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+        <span>{{ kpis.alertas }} Alerta{{ kpis.alertas|pluralize }} de Insumos</span>
+      </a>
+      {% endif %}
+      {% if user.rol == 'ADMIN' %}
+      <button
+        type="button"
+        onclick="abrirModalNuevaOrden()"
+        class="touch-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-md shadow-indigo-600/20 transition"
+      >
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        <span>Nueva Orden</span>
+      </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- 4 Tarjetas KPI (2x2 en móvil, 4 columnas en escritorio) -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+      <div class="flex items-center justify-between mb-3">
+        <span class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+          <i data-lucide="clock" class="w-5 h-5"></i>
+        </span>
+        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+          Detenidas
+        </span>
+      </div>
+      <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Por aprobar diseño</p>
+      <p class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-0.5">{{ kpis.por_aprobar }}</p>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+      <div class="flex items-center justify-between mb-3">
+        <span class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+          <i data-lucide="cog" class="w-5 h-5"></i>
+        </span>
+        {% if kpis.urgentes > 0 %}
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+          {{ kpis.urgentes }} urgente{{ kpis.urgentes|pluralize }}
+        </span>
+        {% else %}
+        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+          En curso
+        </span>
+        {% endif %}
+      </div>
+      <p class="text-xs font-medium text-slate-500 dark:text-slate-400">En producción</p>
+      <p class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-0.5">{{ kpis.en_taller }}</p>
+    </div>
+
+    <a href="{% url 'panel_alertas' %}" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm hover:border-rose-300 dark:hover:border-rose-500/40 transition block">
+      <div class="flex items-center justify-between mb-3">
+        <span class="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+          <i data-lucide="bell-ring" class="w-5 h-5"></i>
+        </span>
+        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          Insumos
+        </span>
+      </div>
+      <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Alertas abiertas</p>
+      <p class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-0.5">{{ kpis.alertas }}</p>
+    </a>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+      <div class="flex items-center justify-between mb-3">
+        <span class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+        </span>
+        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+          Listas
+        </span>
+      </div>
+      <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Órdenes terminadas</p>
+      <p class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-0.5">{{ kpis.terminadas }}</p>
+    </div>
+  </div>
+
+  <!-- Barra de búsqueda y pastillas de filtro -->
+  <form method="get" class="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm">
+    <div class="relative flex-1">
+      <span class="absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+        <i data-lucide="search" class="w-4 h-4"></i>
+      </span>
+      <input
+        type="text"
+        name="q"
+        value="{{ busqueda }}"
+        placeholder="Buscar por código (ej. KOT-1201) o descripción..."
+        class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      />
+      {% if prioridad_filtro %}
+      <input type="hidden" name="prioridad" value="{{ prioridad_filtro }}" />
+      {% endif %}
+    </div>
+
+    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <a
+        href="{% url 'tablero_admin' %}{% if busqueda %}?q={{ busqueda|urlencode }}{% endif %}"
+        class="px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition {% if not prioridad_filtro %}bg-indigo-600 text-white{% else %}bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700{% endif %}"
+      >
+        Todas
+      </a>
+      <a
+        href="{% url 'tablero_admin' %}?prioridad=URGENTE{% if busqueda %}&q={{ busqueda|urlencode }}{% endif %}"
+        class="px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition {% if prioridad_filtro == 'URGENTE' %}bg-rose-600 text-white{% else %}bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700{% endif %}"
+      >
+        Solo Urgentes
+      </a>
+      <a
+        href="{% url 'tablero_admin' %}?prioridad=NORMAL{% if busqueda %}&q={{ busqueda|urlencode }}{% endif %}"
+        class="px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition {% if prioridad_filtro == 'NORMAL' %}bg-indigo-600 text-white{% else %}bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700{% endif %}"
+      >
+        Normal
+      </a>
+      <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 transition">
+        Filtrar
+      </button>
+    </div>
+  </form>
+
+  <!-- Tablero Kanban con desplazamiento horizontal suave -->
+  <div class="flex gap-4 overflow-x-auto pb-4 snap-x">
+    {% for titulo_col, ordenes_col in columnas_kanban %}
+    <section class="w-[290px] sm:w-[305px] shrink-0 snap-start rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 p-3.5 flex flex-col">
+      <!-- Encabezado de columna -->
+      <div class="flex items-center justify-between gap-2 mb-3 px-1">
+        <h3 class="text-xs font-bold uppercase tracking-wider
+          {% if forloop.first %}text-amber-700 dark:text-amber-400
+          {% elif forloop.last %}text-emerald-700 dark:text-emerald-400
+          {% else %}text-slate-700 dark:text-slate-300{% endif %}">
+          {{ titulo_col }}
+        </h3>
+        <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
+          {{ ordenes_col|length }}
+        </span>
+      </div>
+
+      <!-- Tarjetas de órdenes -->
+      <div class="space-y-3 flex-1">
+        {% for orden in ordenes_col %}
+        {% with ultimo=orden.ultimo_archivo_diseno %}
+        <article class="rounded-xl border {% if orden.prioridad == 'URGENTE' and orden.estado_general != 'TERMINADA' %}border-rose-300 dark:border-rose-500/50{% else %}border-slate-200 dark:border-slate-800{% endif %} bg-white dark:bg-slate-900 p-3.5 shadow-sm space-y-3">
+
+          <!-- Fila superior: código, prioridad y progreso -->
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 font-mono">
+                {{ orden.codigo_orden }}
+              </span>
+              {% if orden.prioridad == 'URGENTE' and orden.estado_general != 'TERMINADA' %}
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                Urgente
+              </span>
+              {% endif %}
+            </div>
+
+            {% if not orden.diseno_aprobado %}
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+              Sin aprobar
+            </span>
             {% else %}
-            <a href="{% url 'panel_alertas' %}"
-                class="touch-btn inline-flex items-center px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm border border-slate-700">
-                Sin alertas activas
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+              {{ orden.porcentaje_avance }}%
+            </span>
+            {% endif %}
+          </div>
+
+          <!-- Contenido + miniatura protegida si hay imagen -->
+          <div class="flex items-start gap-3">
+            {% if ultimo and ultimo.es_imagen %}
+            <a href="{% url 'detalle_orden' orden.id %}" class="shrink-0">
+              <img
+                src="{% url 'ver_archivo_diseno' ultimo.id %}"
+                alt="Diseño {{ orden.codigo_orden }}"
+                class="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
+              />
             </a>
             {% endif %}
-
-            {% if user.rol == 'ADMIN' %}
-            <button type="button" onclick="document.getElementById('form-nueva-orden').classList.toggle('hidden')"
-                class="touch-btn px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg">
-                + Nueva Orden
-            </button>
-            {% endif %}
-        </div>
-    </div>
-
-    <!-- Formulario desplegable para crear Orden desde Plantilla (Solo Admin) -->
-    {% if user.rol == 'ADMIN' %}
-    <div id="form-nueva-orden" class="hidden bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 shadow-xl">
-        <h2 class="text-lg font-bold text-white mb-4">Iniciar Orden desde Plantilla de Ruta</h2>
-        <form method="post" action="{% url 'crear_orden' %}" enctype="multipart/form-data" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {% csrf_token %}
-            <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">Plantilla Productiva *</label>
-                <select name="plantilla_id" required
-                    class="w-full px-3 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm">
-                    <option value="">Selecciona una ruta...</option>
-                    {% for p in plantillas %}
-                    <option value="{{ p.id }}">{{ p.nombre_rubro }} ({{ p.etapas.count }} etapas)</option>
-                    {% endfor %}
-                </select>
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">Descripción del Trabajo (sin datos personales) *</label>
-                <input type="text" name="descripcion" required maxlength="200"
-                    placeholder="ej. Poleras Deportivas Colegio Norte (40 u.)"
-                    class="w-full px-3 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm">
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">Especificaciones Técnicas (medidas, tela, colores)</label>
-                <textarea name="especificaciones" rows="2"
-                    placeholder="ej. Tela Dryfit blanca, tallas M y L..."
-                    class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm"></textarea>
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">Archivo de Diseño Inicial (JPG, PNG o PDF · máx. 5 MB)</label>
-                <input type="file" name="archivo_diseno" accept=".jpg,.jpeg,.png,.pdf"
-                    class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-300 text-sm file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white file:font-semibold">
-            </div>
-
-            <div class="md:col-span-2 flex justify-end gap-2">
-                <button type="button" onclick="document.getElementById('form-nueva-orden').classList.add('hidden')"
-                    class="touch-btn px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm">
-                    Cancelar
-                </button>
-                <button type="submit"
-                    class="touch-btn px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
-                    Crear Orden de Trabajo
-                </button>
-            </div>
-        </form>
-    </div>
-    {% endif %}
-
-    <!-- Columnas Kanban horizontales (deslizables en móvil) -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        {% for titulo, ordenes_col in columnas_kanban %}
-        <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3 flex flex-col">
-            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
-                <h2 class="text-xs font-black uppercase tracking-wider
-                    {% if titulo == 'Por Aprobar Diseño' %}text-red-400
-                    {% elif titulo == 'Terminadas' %}text-emerald-400
-                    {% else %}text-indigo-400{% endif %}">
-                    {{ titulo }}
-                </h2>
-                <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 text-xs font-bold">
-                    {{ ordenes_col|length }}
+            <div class="min-w-0 flex-1">
+              <h4 class="text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                {{ orden.descripcion }}
+              </h4>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                {{ orden.plantilla.nombre_rubro }} · {{ orden.etapa_actual.nombre_etapa }}
+              </p>
+              <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="inline-flex items-center gap-1">
+                  <i data-lucide="layers" class="w-3 h-3"></i>
+                  {{ orden.cantidad_unidades }} u.
                 </span>
+                {% if orden.fecha_compromiso %}
+                <span class="inline-flex items-center gap-1">
+                  <i data-lucide="calendar" class="w-3 h-3"></i>
+                  {{ orden.fecha_compromiso|date:"d/m/Y" }}
+                </span>
+                {% endif %}
+              </div>
             </div>
+          </div>
 
-            <div class="space-y-3 flex-1">
-                {% for orden in ordenes_col %}
-                <div class="bg-slate-950 border border-slate-800 hover:border-indigo-500/60 rounded-xl p-3 shadow transition">
-                    <div class="flex items-center justify-between gap-1 mb-1">
-                        <span class="font-mono text-xs font-bold text-indigo-300">{{ orden.codigo_orden }}</span>
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold
-                            {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500/20 text-emerald-300
-                            {% elif orden.diseno_aprobado %}bg-cyan-500/20 text-cyan-300
-                            {% else %}bg-red-500/20 text-red-300{% endif %}">
-                            {% if orden.estado_general == 'TERMINADA' %}Lista
-                            {% elif orden.diseno_aprobado %}{{ orden.porcentaje_avance }}%
-                            {% else %}Sin Aprobar{% endif %}
-                        </span>
-                    </div>
+          {% if orden.observacion_diseno and not orden.diseno_aprobado %}
+          <div class="p-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-300">
+            <strong>Corrección:</strong> {{ orden.observacion_diseno }}
+          </div>
+          {% endif %}
 
-                    <a href="{% url 'detalle_orden' orden.id %}" class="block font-bold text-sm text-white hover:text-indigo-300 leading-snug mb-1">
-                        {{ orden.descripcion }}
-                    </a>
+          <!-- Barra de avance -->
+          <div class="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div class="h-full rounded-full {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500{% elif not orden.diseno_aprobado %}bg-amber-400{% else %}bg-indigo-500{% endif %}" data-avance="{{ orden.porcentaje_avance }}"></div>
+          </div>
 
-                    <p class="text-[11px] text-slate-400 mb-3">
-                        {{ orden.plantilla.nombre_rubro }}<br>
-                        <span class="text-slate-300">{{ orden.etapa_actual.nombre_etapa }}</span>
-                    </p>
+          <!-- Acciones rápidas -->
+          <div class="pt-1 space-y-2">
+            <a
+              href="{% url 'detalle_orden' orden.id %}"
+              class="w-full py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition"
+            >
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+              <span>Detalle / Archivos ({{ orden.archivos_diseno.count }})</span>
+            </a>
 
-                    <div class="flex flex-col gap-1.5">
-                        <a href="{% url 'detalle_orden' orden.id %}"
-                            class="text-center py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">
-                            Ver / Archivos ({{ orden.archivos_diseno.count }})
-                        </a>
-
-                        {% if not orden.diseno_aprobado and user.rol == 'ADMIN' %}
-                        <form method="post" action="{% url 'aprobar_diseno' orden.id %}">
-                            {% csrf_token %}
-                            <button type="submit"
-                                class="w-full py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
-                                Aprobar Diseño
-                            </button>
-                        </form>
-                        {% endif %}
-
-                        {% if orden.diseno_aprobado and orden.estado_general != 'TERMINADA' %}
-                        <form method="post" action="{% url 'avanzar_etapa' orden.id %}">
-                            {% csrf_token %}
-                            <button type="submit"
-                                class="w-full py-2 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">
-                                Avanzar Etapa →
-                            </button>
-                        </form>
-                        {% endif %}
-
-                        {% if user.rol == 'ADMIN' and orden.etapa_actual.orden_secuencia > 1 %}
-                        <form method="post" action="{% url 'revertir_etapa' orden.id %}">
-                            {% csrf_token %}
-                            <button type="submit"
-                                class="w-full py-1.5 px-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-500 text-amber-400 text-[11px] font-semibold">
-                                ← Revertir Etapa
-                            </button>
-                        </form>
-                        {% endif %}
-                    </div>
-                </div>
-                {% empty %}
-                <p class="text-xs text-slate-600 text-center py-6">Sin órdenes</p>
-                {% endfor %}
-            </div>
+            {% if not orden.diseno_aprobado %}
+              {% if user.rol == 'ADMIN' %}
+              <form method="post" action="{% url 'aprobar_diseno' orden.id %}" data-confirm="¿Confirmas aprobar el diseño para iniciar la fabricación de esta orden?">
+                {% csrf_token %}
+                <button type="submit" class="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                  <span>Aprobar Diseño</span>
+                </button>
+              </form>
+              {% endif %}
+            {% elif orden.estado_general != 'TERMINADA' %}
+              <div class="flex items-center gap-2">
+                {% if user.rol == 'ADMIN' and orden.obtener_etapa_anterior %}
+                <form method="post" action="{% url 'revertir_etapa' orden.id %}" data-confirm="¿Seguro que deseas devolver esta orden a la etapa anterior?" class="shrink-0">
+                  {% csrf_token %}
+                  <button type="submit" title="Revertir etapa" class="py-2 px-2.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-xs font-semibold transition">
+                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </form>
+                {% endif %}
+                <form method="post" action="{% url 'avanzar_etapa' orden.id %}" data-confirm="¿Avanzar esta orden a su siguiente etapa productiva?" class="flex-1">
+                  {% csrf_token %}
+                  <button type="submit" class="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                    <span>Avanzar Etapa</span>
+                    <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                  </button>
+                </form>
+              </div>
+            {% endif %}
+          </div>
+        </article>
+        {% endwith %}
+        {% empty %}
+        <div class="py-10 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-800 text-xs text-slate-400">
+          Sin órdenes en esta columna
         </div>
         {% endfor %}
-    </div>
+      </div>
+    </section>
+    {% endfor %}
+  </div>
 </div>
+
+<!-- MODAL CREAR NUEVA ORDEN (solo Admin) -->
+{% if user.rol == 'ADMIN' %}
+<div id="modal-nueva-orden" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+  <div class="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl my-auto">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white">Nueva Orden de Trabajo</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Nace bloqueada hasta que apruebes el diseño.</p>
+      </div>
+      <button type="button" onclick="solicitarCerrarNuevaOrden()" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <!-- Aviso de cumplimiento Ley 19.628 -->
+    <div class="mb-4 p-3 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/25 flex items-start gap-2 text-xs text-sky-800 dark:text-sky-300">
+      <i data-lucide="shield-check" class="w-4 h-4 shrink-0 mt-0.5"></i>
+      <span><strong>Solo datos de producción:</strong> indica detalles técnicos del trabajo, sin precios ni información de contacto del cliente.</span>
+    </div>
+
+    <form id="form-nueva-orden" method="post" action="{% url 'crear_orden' %}" enctype="multipart/form-data" data-track-dirty="true" class="space-y-4">
+      {% csrf_token %}
+
+      <div>
+        <label for="id_plantilla" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+          Plantilla de Ruta *
+        </label>
+        <select id="id_plantilla" name="plantilla_id" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="">Selecciona un rubro productivo...</option>
+          {% for p in plantillas %}
+          <option value="{{ p.id }}">{{ p.nombre_rubro }} ({{ p.etapas.count }} etapas)</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <label for="id_descripcion" class="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            Descripción del pedido *
+          </label>
+          <span id="cnt-desc" class="text-[11px] text-slate-400 font-mono">0/200</span>
+        </div>
+        <input
+          id="id_descripcion"
+          name="descripcion"
+          type="text"
+          required
+          maxlength="200"
+          data-no-sensible="true"
+          data-counter="cnt-desc"
+          placeholder="ej. Poleras deportivas Colegio Sur"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label for="id_cantidad" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+            Unidades *
+          </label>
+          <input
+            id="id_cantidad"
+            name="cantidad_unidades"
+            type="number"
+            min="1"
+            max="10000"
+            value="1"
+            required
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label for="id_prioridad" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+            Prioridad
+          </label>
+          <select id="id_prioridad" name="prioridad" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="NORMAL">Normal</option>
+            <option value="URGENTE">Urgente</option>
+          </select>
+        </div>
+        <div>
+          <label for="id_fecha" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+            Fecha entrega
+          </label>
+          <input
+            id="id_fecha"
+            name="fecha_compromiso"
+            type="date"
+            class="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <label for="id_especificaciones" class="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            Especificaciones técnicas
+          </label>
+          <span id="cnt-esp" class="text-[11px] text-slate-400 font-mono">0/1000</span>
+        </div>
+        <textarea
+          id="id_especificaciones"
+          name="especificaciones"
+          rows="3"
+          maxlength="1000"
+          data-no-sensible="true"
+          data-counter="cnt-esp"
+          placeholder="Tela, tallas, medidas, colores o acabados..."
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        ></textarea>
+      </div>
+
+      <div>
+        <label for="id_archivo" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+          Diseño inicial (opcional · JPG, PNG o PDF, máx 5 MB)
+        </label>
+        <input
+          id="id_archivo"
+          name="archivo_diseno"
+          type="file"
+          accept=".jpg,.jpeg,.png,.pdf"
+          class="w-full text-xs text-slate-500 dark:text-slate-400 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-500/15 dark:file:text-indigo-300 hover:file:bg-indigo-100"
+        />
+      </div>
+
+      <div class="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
+        <button
+          type="button"
+          onclick="solicitarCerrarNuevaOrden()"
+          class="touch-btn px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-sm transition"
+        >
+          Crear Orden
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function abrirModalNuevaOrden() {
+    const m = document.getElementById('modal-nueva-orden');
+    if (m) m.classList.remove('hidden');
+  }
+
+  function solicitarCerrarNuevaOrden() {
+    KotoduoUI.confirmarCancelar('form-nueva-orden', () => {
+      const m = document.getElementById('modal-nueva-orden');
+      if (m) m.classList.add('hidden');
+    });
+  }
+
+  document.querySelectorAll('form[data-confirm]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      if (!window.confirm(form.getAttribute('data-confirm'))) {
+        e.preventDefault();
+      }
+    });
+  });
+</script>
 {% endblock %}

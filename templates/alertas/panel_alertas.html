@@ -1,70 +1,149 @@
 {% extends 'base.html' %}
-{% block title %}Panel de Alertas de Insumos - KotoduoOrganizer{% endblock %}
+{% block title %}Insumos y Alertas · KotoduoOrganizer{% endblock %}
+{% block body_attrs %}data-pulso-url="{% url 'api_pulso_estado' %}"{% endblock %}
+{% block page_title %}Insumos del Taller{% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <div>
-            <span class="text-xs uppercase tracking-wider text-amber-400 font-bold">Abastecimiento Preventivo</span>
-            <h1 class="text-2xl font-black text-white">Panel de Alertas de Insumos</h1>
+<div class="space-y-6">
+
+  <!-- Cabecera -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Insumos y Alertas</h2>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+        Revisa faltantes reportados desde el taller y administra los materiales disponibles.
+      </p>
+    </div>
+    <a href="{% url 'reportar_insumo' %}" class="touch-btn px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold shadow-sm inline-flex items-center gap-2 transition">
+      <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+      <span>Reportar faltante</span>
+    </a>
+  </div>
+
+  <!-- ALERTAS ACTIVAS -->
+  <section class="space-y-3">
+    <h3 class="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+      Alertas abiertas ({{ abiertas|length }})
+    </h3>
+
+    {% for a in abiertas %}
+    <div class="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase
+            {% if a.urgencia == 'CRITICA' %}bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300
+            {% elif a.urgencia == 'ALTA' %}bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300
+            {% else %}bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300{% endif %}">
+            {{ a.get_urgencia_display }}
+          </span>
+          <h4 class="text-base font-bold text-slate-900 dark:text-white">{{ a.insumo.nombre }}</h4>
+          <span class="text-xs text-slate-400">· {{ a.insumo.categoria }}</span>
         </div>
-        <a href="{% url 'reportar_insumo' %}" class="touch-btn inline-flex items-center px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">
-            + Reportar Insumo
-        </a>
+
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          Reportado por <strong>{{ a.reportado_por.get_full_name|default:a.reportado_por.username }}</strong>
+          el {{ a.fecha_reporte|date:"d/m/Y H:i" }}
+          {% if a.orden_relacionada %} · Pedido <span class="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{{ a.orden_relacionada.codigo_orden }}</span>{% endif %}
+        </p>
+
+        {% if a.detalle %}
+        <p class="text-sm text-slate-700 dark:text-slate-300 pt-1">“{{ a.detalle }}”</p>
+        {% endif %}
+      </div>
+
+      <form method="post" action="{% url 'resolver_alerta' a.id %}" class="shrink-0">
+        {% csrf_token %}
+        <button type="submit" class="touch-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          <span>Marcar resuelta</span>
+        </button>
+      </form>
+    </div>
+    {% empty %}
+    <div class="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 p-7 text-center">
+      <i data-lucide="check-circle-2" class="w-7 h-7 mx-auto text-emerald-500 mb-2"></i>
+      <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">Sin alertas pendientes</p>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Todos los insumos críticos reportados están resueltos.</p>
+    </div>
+    {% endfor %}
+  </section>
+
+  <!-- CATÁLOGO DE INSUMOS -->
+  <section class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div>
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">Catálogo de insumos del taller</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          Materiales disponibles para que el equipo pueda reportar faltantes desde el celular.
+        </p>
+      </div>
+      <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">{{ catalogo_insumos|length }} registrados</span>
     </div>
 
-    <!-- Alertas Abiertas -->
-    <div class="space-y-3">
-        <h2 class="text-sm font-black uppercase tracking-wider text-red-400">
-            Alertas Activas ({{ abiertas.count }})
-        </h2>
-        {% for alerta in abiertas %}
-        <div class="bg-slate-900 border-l-4 border-red-500 border-y border-r border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-                <div class="flex items-center gap-2 mb-1">
-                    <span class="px-2 py-0.5 rounded text-xs font-black bg-red-500/20 text-red-300">
-                        {{ alerta.get_urgencia_display }}
-                    </span>
-                    <h3 class="text-lg font-bold text-white">{{ alerta.insumo.nombre }}</h3>
-                </div>
-                <p class="text-xs text-slate-400">
-                    Categoría: {{ alerta.insumo.categoria }} ·
-                    Reportado por <strong class="text-slate-200">{{ alerta.reportado_por.get_full_name|default:alerta.reportado_por.username }}</strong>
-                    el {{ alerta.fecha_reporte|date:"d/m/Y H:i" }}
-                </p>
-                {% if alerta.detalle %}
-                <p class="text-sm text-slate-300 mt-1">“{{ alerta.detalle }}”</p>
-                {% endif %}
-                {% if alerta.orden_relacionada %}
-                <p class="text-xs text-indigo-300 mt-1">Orden afectada: {{ alerta.orden_relacionada.codigo_orden }}</p>
-                {% endif %}
-            </div>
-
-            <form method="post" action="{% url 'resolver_alerta' alerta.id %}">
-                {% csrf_token %}
-                <button type="submit" class="touch-btn w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
-                    Marcar Resuelta
-                </button>
-            </form>
-        </div>
-        {% empty %}
-        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 text-sm">
-            No hay alertas pendientes de insumos.
-        </div>
-        {% endfor %}
-    </div>
-
-    <!-- Historial Resueltas -->
-    {% if resueltas %}
-    <div class="space-y-2 pt-4">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Últimas Resueltas</h2>
-        {% for alerta in resueltas %}
-        <div class="bg-slate-900/50 border border-slate-800 rounded-xl p-3 flex flex-wrap justify-between gap-2 text-xs text-slate-400">
-            <span><strong class="text-slate-200">{{ alerta.insumo.nombre }}</strong> · Reportada por {{ alerta.reportado_por.username }}</span>
-            <span class="text-emerald-400">Resuelta por {{ alerta.resuelto_por.username }} ({{ alerta.fecha_resolucion|date:"d/m H:i" }})</span>
-        </div>
-        {% endfor %}
-    </div>
+    {% if user.rol == 'ADMIN' %}
+    <form method="post" action="{% url 'crear_insumo' %}" class="grid grid-cols-1 sm:grid-cols-12 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+      {% csrf_token %}
+      <div class="sm:col-span-6">
+        <input type="text" name="nombre" required maxlength="100" data-no-sensible="true" placeholder="Nuevo material (ej. Tela Softshell Negra)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+      <div class="sm:col-span-3">
+        <input type="text" name="categoria" maxlength="50" data-no-sensible="true" placeholder="Categoría (ej. Confección)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+      <div class="sm:col-span-3">
+        <button type="submit" class="touch-btn w-full px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Agregar</span>
+        </button>
+      </div>
+    </form>
     {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      {% for ins in catalogo_insumos %}
+      <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-sm font-semibold truncate {% if ins.activo %}text-slate-900 dark:text-white{% else %}text-slate-400 line-through{% endif %}">
+            {{ ins.nombre }}
+          </p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">{{ ins.categoria }}</p>
+        </div>
+
+        {% if user.rol == 'ADMIN' %}
+        <form method="post" action="{% url 'alternar_estado_insumo' ins.id %}" class="shrink-0">
+          {% csrf_token %}
+          <button type="submit" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition
+            {% if ins.activo %}border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800
+            {% else %}border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10{% endif %}">
+            {% if ins.activo %}Pausar{% else %}Activar{% endif %}
+          </button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- ÚLTIMAS RESUELTAS -->
+  {% if resueltas %}
+  <section class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-3">
+    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      Resueltas recientemente
+    </h3>
+    <div class="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs sm:text-sm">
+      {% for r in resueltas %}
+      <div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+        <p class="text-slate-700 dark:text-slate-200">
+          <strong>{{ r.insumo.nombre }}</strong>
+          <span class="text-slate-500 dark:text-slate-400">· reportó {{ r.reportado_por.username }}</span>
+        </p>
+        <p class="text-xs text-emerald-700 dark:text-emerald-400">
+          Resuelta por {{ r.resuelto_por.username|default:"-" }} · {{ r.fecha_resolucion|date:"d/m H:i" }}
+        </p>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
 </div>
 {% endblock %}

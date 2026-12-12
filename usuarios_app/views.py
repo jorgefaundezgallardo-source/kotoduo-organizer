@@ -228,6 +228,9 @@ def editar_usuario(request, user_id):
     usuario.rut = rut
     usuario.rol = nuevo_rol
     usuario.area_especialidad = nueva_area
+    if nuevo_rol != 'ADMIN':
+        usuario.is_staff = False
+        usuario.is_superuser = False
     usuario.save()
 
     _registrar_evento_equipo(

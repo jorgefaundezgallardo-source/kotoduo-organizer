@@ -1,60 +1,117 @@
 {% extends 'base.html' %}
-{% block title %}Consulta de Órdenes - KotoduoOrganizer{% endblock %}
+{% block title %}Pedidos · KotoduoOrganizer{% endblock %}
+{% block body_attrs %}data-pulso-url="{% url 'api_pulso_estado' %}"{% endblock %}
+{% block page_title %}Estado de Pedidos{% endblock %}
 
 {% block content %}
 <div class="max-w-4xl mx-auto space-y-5">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <span class="text-xs uppercase tracking-wider text-cyan-400 font-bold">Modo Solo Lectura</span>
-        <h1 class="text-2xl font-black text-white mb-4">Estado de Órdenes de Producción</h1>
 
-        <form method="get" action="{% url 'vista_vendedor' %}" class="flex flex-col sm:flex-row gap-2">
-            <input type="text" name="q" value="{{ busqueda }}"
-                placeholder="Buscar por código (ej. KOT-1201) o descripción..."
-                class="flex-1 px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500">
-            <button type="submit" class="touch-btn px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
-                Buscar
-            </button>
-            {% if busqueda %}
-            <a href="{% url 'vista_vendedor' %}" class="touch-btn inline-flex items-center justify-center px-4 py-3 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm">
-                Limpiar
+  <div>
+    <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+      Consulta en línea
+    </p>
+    <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+      Seguimiento de Pedidos
+    </h2>
+    <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+      Revisa el avance real de cada orden sin interrumpir el trabajo del taller.
+    </p>
+  </div>
+
+  <!-- Buscador + pastillas de filtro -->
+  <form method="get" class="space-y-3">
+    <div class="flex gap-2">
+      <div class="relative flex-1">
+        <span class="absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+          <i data-lucide="search" class="w-4 h-4"></i>
+        </span>
+        <input
+          type="text"
+          name="q"
+          value="{{ busqueda }}"
+          placeholder="Buscar por código (ej. KOT-1201) o descripción..."
+          class="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        {% if estado_filtro %}
+        <input type="hidden" name="estado" value="{{ estado_filtro }}" />
+        {% endif %}
+      </div>
+      <button type="submit" class="touch-btn px-5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition">
+        Buscar
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <a href="{% url 'vista_vendedor' %}{% if busqueda %}?q={{ busqueda|urlencode }}{% endif %}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition {% if not estado_filtro %}bg-indigo-600 text-white{% else %}bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300{% endif %}">
+        Todos
+      </a>
+      <a href="{% url 'vista_vendedor' %}?estado=PENDIENTE{% if busqueda %}&q={{ busqueda|urlencode }}{% endif %}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition {% if estado_filtro == 'PENDIENTE' %}bg-amber-500 text-slate-950{% else %}bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300{% endif %}">
+        Pendientes
+      </a>
+      <a href="{% url 'vista_vendedor' %}?estado=EN_PROCESO{% if busqueda %}&q={{ busqueda|urlencode }}{% endif %}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition {% if estado_filtro == 'EN_PROCESO' %}bg-sky-600 text-white{% else %}bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300{% endif %}">
+        En proceso
+      </a>
+      <a href="{% url 'vista_vendedor' %}?estado=TERMINADA{% if busqueda %}&q={{ busqueda|urlencode }}{% endif %}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition {% if estado_filtro == 'TERMINADA' %}bg-emerald-600 text-white{% else %}bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300{% endif %}">
+        Terminados
+      </a>
+    </div>
+  </form>
+
+  <!-- Listado de pedidos -->
+  <div class="space-y-3">
+    {% for orden in ordenes %}
+    {% with ultimo=orden.ultimo_archivo_diseno %}
+    <article class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-3">
+      <div class="flex items-start gap-3.5">
+        {% if ultimo and ultimo.es_imagen %}
+        <img src="{% url 'ver_archivo_diseno' ultimo.id %}" alt="{{ orden.codigo_orden }}" class="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0" />
+        {% endif %}
+
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-xs font-bold font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                {{ orden.codigo_orden }}
+              </span>
+              {% if orden.prioridad == 'URGENTE' and orden.estado_general != 'TERMINADA' %}
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                Urgente
+              </span>
+              {% endif %}
+              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">{{ orden.descripcion }}</h3>
+            </div>
+
+            <span class="self-start sm:self-auto px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap
+              {% if orden.estado_general == 'TERMINADA' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300
+              {% elif orden.estado_general == 'EN_PROCESO' %}bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300
+              {% else %}bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300{% endif %}">
+              {{ orden.get_estado_general_display }} · {{ orden.etapa_actual.nombre_etapa }}
+            </span>
+          </div>
+
+          <div class="mt-3 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div class="h-full rounded-full {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500{% elif orden.estado_general == 'PENDIENTE' %}bg-amber-400{% else %}bg-indigo-600{% endif %}" data-avance="{{ orden.porcentaje_avance }}"></div>
+          </div>
+
+          <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              {{ orden.plantilla.nombre_rubro }} · {{ orden.cantidad_unidades }} u. · <strong>{{ orden.porcentaje_avance }}%</strong>
+              {% if orden.fecha_compromiso %} · Entrega: {{ orden.fecha_compromiso|date:"d/m/Y" }}{% endif %}
+            </span>
+            <a href="{% url 'detalle_orden' orden.id %}" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1">
+              <span>Ver detalle</span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
             </a>
-            {% endif %}
-        </form>
-    </div>
-
-    <div class="space-y-3">
-        {% for orden in ordenes %}
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div>
-                    <span class="font-mono text-xs font-bold text-indigo-300 mr-2">{{ orden.codigo_orden }}</span>
-                    <span class="font-bold text-base text-white">{{ orden.descripcion }}</span>
-                </div>
-                <span class="px-3 py-1 rounded-full text-xs font-bold
-                    {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500/20 text-emerald-300
-                    {% elif orden.diseno_aprobado %}bg-cyan-500/20 text-cyan-300
-                    {% else %}bg-amber-500/20 text-amber-300{% endif %}">
-                    {{ orden.get_estado_general_display }} · {{ orden.etapa_actual.nombre_etapa }}
-                </span>
-            </div>
-
-            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mb-2">
-                <div class="h-full barra-avance {% if orden.estado_general == 'TERMINADA' %}bg-emerald-500{% else %}bg-indigo-500{% endif %}"
-                    data-avance="{{ orden.porcentaje_avance }}"></div>
-            </div>
-
-            <div class="flex items-center justify-between text-xs text-slate-400">
-                <span>Ruta: {{ orden.plantilla.nombre_rubro }} ({{ orden.porcentaje_avance }}% completado)</span>
-                <a href="{% url 'detalle_orden' orden.id %}" class="text-indigo-400 hover:text-indigo-300 font-bold">
-                    Ver detalle →
-                </a>
-            </div>
+          </div>
         </div>
-        {% empty %}
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
-            No se encontraron órdenes que coincidan con tu búsqueda.
-        </div>
-        {% endfor %}
+      </div>
+    </article>
+    {% endwith %}
+    {% empty %}
+    <div class="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+      No se encontraron pedidos con ese criterio de búsqueda.
     </div>
+    {% endfor %}
+  </div>
 </div>
 {% endblock %}

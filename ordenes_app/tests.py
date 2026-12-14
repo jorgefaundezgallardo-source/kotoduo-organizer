@@ -13,13 +13,24 @@ from usuarios_app.models import Usuario
 @pytest.fixture
 def datos_base(db):
     admin = Usuario.objects.create_user(
-        username='admin_test', password='PasswordSegura2026!', rol='ADMIN', area_especialidad='GENERAL'
+        username='admin_test',
+        password='PasswordSegura2026!',
+        rol='ADMIN',
+        area_especialidad='GENERAL',
+        is_staff=True,
+        is_superuser=True,
     )
     operario = Usuario.objects.create_user(
-        username='op_test', password='PasswordSegura2026!', rol='OPERARIO', area_especialidad='SUBLIMACION'
+        username='op_test',
+        password='PasswordSegura2026!',
+        rol='OPERARIO',
+        area_especialidad='SUBLIMACION',
     )
     vendedor = Usuario.objects.create_user(
-        username='vend_test', password='PasswordSegura2026!', rol='VENDEDOR', area_especialidad='GENERAL'
+        username='vend_test',
+        password='PasswordSegura2026!',
+        rol='VENDEDOR',
+        area_especialidad='GENERAL',
     )
 
     plantilla = PlantillaRuta.objects.create(nombre_rubro='Sublimación Test')
@@ -55,6 +66,7 @@ def datos_base(db):
         'admin': admin,
         'operario': operario,
         'vendedor': vendedor,
+        'plantilla': plantilla,
         'etapa1': etapa1,
         'etapa2': etapa2,
         'orden_aprobada': orden_aprobada,
@@ -199,3 +211,197 @@ def test_cp10_bloqueo_fuerza_bruta_axes_y_alerta_insumo(datos_base):
     )
     assert resp_alerta.status_code == 302
     assert AlertaInsumo.objects.filter(insumo=datos_base['insumo'], estado='ABIERTA').exists()
+
+
+@pytest.mark.django_db
+def test_cp11_bloqueo_montos_y_datos_sensibles_al_crear_orden(datos_base):
+    """CP-11 (Ley 19.628): Bloquea precios, correos, teléfonos y RUT; permite orden válida con prioridad y cantidad."""
+    client = Client()
+    client.force_login(datos_base['admin'])
+    plantilla = datos_base['plantilla']
+    url = reverse('crear_orden')
+
+    intentos_bloqueados = [
+        {'descripcion': 'Poleras $45.000', 'especificaciones': 'Tela dryfit'},
+        {'descripcion': 'Poleras Club', 'especificaciones': 'Escribir a cliente@correo.cl'},
+        {'descripcion': 'Banderas Evento', 'especificaciones': 'Llamar al +56 9 8765 4321'},
+        {'descripcion': 'Uniformes', 'especificaciones': 'RUT 18.456.789-K'},
+    ]
+    for datos in intentos_bloqueados:
+        client.post(url, {'plantilla_id': plantilla.id, 'cantidad_unidades': 10, **datos})
+    assert OrdenTrabajo.objects.count() == 2
+
+    # Creación válida con prioridad URGENTE y cantidad dentro de límite
+    resp = client.post(
+        url,
+        {
+            'plantilla_id': plantilla.id,
+            'descripcion': 'Poleras Deportivas Colegio Sur',
+            'especificaciones': 'Tela dryfit azul marino, tallas M y L',
+            'cantidad_unidades': 40,
+            'prioridad': 'URGENTE',
+        },
+    )
+    assert resp.status_code == 302
+    assert OrdenTrabajo.objects.count() == 3
+    nueva = OrdenTrabajo.objects.get(descripcion='Poleras Deportivas Colegio Sur')
+    assert nueva.prioridad == 'URGENTE'
+    assert nueva.cantidad_unidades == 40
+    assert nueva.diseno_aprobado is False
+
+
+@pytest.mark.django_db
+def test_cp12_correccion_diseno_y_anulacion_con_auditoria(datos_base):
+    """CP-12: Pedir corrección pausa manufactura; anular orden impide avanzar y guarda motivo en historial."""
+    client = Client()
+    client.force_login(datos_base['admin'])
+    orden = datos_base['orden_aprobada']
+
+    client.post(
+        reverse('rechazar_diseno', args=[orden.id]),
+        {'observacion_diseno': 'Ajustar tamaño del escudo frontal'},
+    )
+    orden.refresh_from_db()
+    assert orden.diseno_aprobado is False
+    assert orden.estado_general == 'PENDIENTE'
+    assert AuditoriaEstado.objects.filter(orden=orden, accion='CORRECCION_DISENO').exists()
+
+    client.post(
+        reverse('anular_orden', args=[orden.id]),
+        {'motivo_anulacion': 'Pedido ingresado por duplicado'},
+    )
+    orden.refresh_from_db()
+    assert orden.estado_general == 'ANULADA'
+    assert AuditoriaEstado.objects.filter(orden=orden, accion='ANULACION_ORDEN').exists()
+
+    # Una orden anulada jamás puede avanzarse
+    resp_avance = client.post(reverse('avanzar_etapa', args=[orden.id]))
+    assert resp_avance.status_code == 403
+
+
+@pytest.mark.django_db
+def test_cp13_prevencion_alertas_duplicadas_y_catalogo_insumos(datos_base):
+    """CP-13: Evita alertas duplicadas abiertas y restringe la gestión del catálogo al Administrador."""
+    client = Client()
+    client.force_login(datos_base['operario'])
+
+    # Reporta dos veces el mismo insumo: solo debe quedar 1 alerta abierta
+    for _ in range(2):
+        client.post(
+            reverse('reportar_insumo'),
+            {'insumo_id': datos_base['insumo'].id, 'urgencia': 'ALTA', 'detalle': 'Queda poco'},
+        )
+    assert AlertaInsumo.objects.filter(insumo=datos_base['insumo'], estado='ABIERTA').count() == 1
+
+    # Un operario no puede agregar materiales al catálogo
+    resp_op = client.post(reverse('crear_insumo'), {'nombre': 'Tela Softshell', 'categoria': 'Confección'})
+    assert resp_op.status_code == 403
+
+    # El Administrador sí puede agregar y pausar materiales
+    client.force_login(datos_base['admin'])
+    client.post(reverse('crear_insumo'), {'nombre': 'Tela Softshell', 'categoria': 'Confección'})
+    nuevo = Insumo.objects.get(nombre='Tela Softshell')
+    assert nuevo.activo is True
+
+    client.post(reverse('alternar_estado_insumo', args=[nuevo.id]))
+    nuevo.refresh_from_db()
+    assert nuevo.activo is False
+
+
+@pytest.mark.django_db
+def test_cp14_traspaso_admin_revocacion_y_cambio_clave_propia(datos_base):
+    """CP-14: Traspaso de mando revoca is_staff/is_superuser al exjefe y cada usuario cambia su propia clave."""
+    client = Client()
+    client.force_login(datos_base['admin'])
+
+    # Crear un segundo administrador
+    client.post(
+        reverse('crear_usuario'),
+        {
+            'username': 'admin_nuevo',
+            'first_name': 'Andrea',
+            'last_name': 'Jefe',
+            'rol': 'ADMIN',
+            'area_especialidad': 'GENERAL',
+            'password': 'PasswordSegura2026!',
+        },
+    )
+    nuevo_admin = Usuario.objects.get(username='admin_nuevo')
+
+    # El nuevo administrador baja al anterior a Operario de Confección
+    client.force_login(nuevo_admin)
+    ex_admin = datos_base['admin']
+    client.post(
+        reverse('editar_usuario', args=[ex_admin.id]),
+        {
+            'first_name': 'René',
+            'last_name': 'ExJefe',
+            'rol': 'OPERARIO',
+            'area_especialidad': 'CONFECCION',
+        },
+    )
+    ex_admin.refresh_from_db()
+    assert ex_admin.rol == 'OPERARIO'
+    assert ex_admin.area_especialidad == 'CONFECCION'
+    assert ex_admin.is_staff is False
+    assert ex_admin.is_superuser is False
+
+    # El exjefe ya no puede entrar a Equipo
+    client.force_login(ex_admin)
+    assert client.get(reverse('gestionar_usuarios')).status_code == 403
+
+    # Operario cambia su propia contraseña desde Mi Cuenta
+    op = datos_base['operario']
+    client.force_login(op)
+    client.post(
+        reverse('mi_perfil'),
+        {
+            'clave_actual': 'PasswordSegura2026!',
+            'nueva_clave': 'ClaveNueva2026!',
+            'confirmar_clave': 'ClaveNueva2026!',
+        },
+    )
+    op.refresh_from_db()
+    assert op.check_password('ClaveNueva2026!') is True
+
+
+@pytest.mark.django_db
+def test_cp15_importacion_csv_y_api_pulso_estado(datos_base):
+    """CP-15: Importación masiva CSV cifra claves con Argon2 y el endpoint de pulso responde en JSON."""
+    client = Client()
+    client.force_login(datos_base['admin'])
+
+    csv_contenido = (
+        'username,first_name,last_name,rut,rol,area_especialidad,password\n'
+        'op_csv_test,Camila,Rojas,19456789-2,OPERARIO,CONFECCION,Taller2026!\n'
+    ).encode('utf-8')
+    archivo_csv = SimpleUploadedFile('equipo.csv', csv_contenido, content_type='text/csv')
+    client.post(reverse('importar_usuarios_csv'), {'archivo_csv': archivo_csv})
+
+    creado = Usuario.objects.get(username='op_csv_test')
+    assert creado.area_especialidad == 'CONFECCION'
+    assert creado.password.startswith('argon2$argon2id$')
+
+    resp_pulso = client.get(reverse('api_pulso_estado'))
+    assert resp_pulso.status_code == 200
+    data = resp_pulso.json()
+    assert 'ultima_marca' in data
+    assert 'alertas_abiertas' in data
+
+
+@pytest.mark.django_db
+def test_cp16_filtros_en_historial_auditoria(datos_base):
+    """CP-16: El panel de Historial filtra correctamente por tipo de evento y búsqueda."""
+    AuditoriaEstado.objects.create(
+        orden=datos_base['orden_aprobada'],
+        usuario=datos_base['admin'],
+        etapa_destino=datos_base['etapa1'],
+        accion='APROBACION_DISENO',
+        observacion='Diseño aprobado en prueba',
+    )
+    client = Client()
+    client.force_login(datos_base['admin'])
+
+    resp = client.get(reverse('vista_auditoria'), {'accion': 'APROBACION_DISENO', 'q': 'KOT-9001'})
+    assert resp.status_code == 200
+    assert 'KOT-9001' in resp.content.decode('utf-8')

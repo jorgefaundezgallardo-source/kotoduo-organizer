@@ -210,12 +210,21 @@
     {% endif %}
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {% for arch in orden.archivos_diseno.all %}
+{% for arch in orden.archivos_diseno.all %}
       <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center gap-3.5">
         {% if arch.es_imagen %}
-        <a href="{% url 'ver_archivo_diseno' arch.id %}" target="_blank" class="shrink-0">
-          <img src="{% url 'ver_archivo_diseno' arch.id %}" alt="{{ arch.nombre_original }}" class="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-slate-700" />
-        </a>
+        <button
+          type="button"
+          data-zoom-src="{% url 'ver_archivo_diseno' arch.id %}"
+          data-zoom-title="v{{ arch.version }} · {{ arch.nombre_original }}"
+          title="Tocar para ampliar con zoom"
+          class="relative group shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700"
+        >
+          <img src="{% url 'ver_archivo_diseno' arch.id %}" alt="{{ arch.nombre_original }}" class="w-16 h-16 object-cover group-hover:scale-105 transition" />
+          <span class="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-slate-950/75 text-white flex items-center justify-center">
+            <i data-lucide="zoom-in" class="w-3 h-3"></i>
+          </span>
+        </button>
         {% else %}
         <div class="w-16 h-16 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
           <i data-lucide="file-text" class="w-7 h-7"></i>
@@ -231,9 +240,22 @@
           <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{{ arch.comentario }}</p>
           <p class="text-[11px] text-slate-400 mt-0.5">{{ arch.fecha_subida|date:"d/m/Y H:i" }}</p>
         </div>
+
+        {% if arch.es_imagen %}
+        <button
+          type="button"
+          data-zoom-src="{% url 'ver_archivo_diseno' arch.id %}"
+          data-zoom-title="v{{ arch.version }} · {{ arch.nombre_original }}"
+          class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition"
+        >
+          <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+          <span>Ampliar</span>
+        </button>
+        {% else %}
         <a href="{% url 'ver_archivo_diseno' arch.id %}" target="_blank" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition">
-          Abrir
+          Abrir PDF
         </a>
+        {% endif %}
       </div>
       {% empty %}
       <div class="sm:col-span-2 py-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-800 text-xs text-slate-400">

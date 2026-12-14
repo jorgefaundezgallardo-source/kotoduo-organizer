@@ -331,7 +331,7 @@
   </div>
   {% endif %}
 
-  <!-- MODAL GLOBAL DE ADVERTENCIA AL CANCELAR FORMULARIOS CON DATOS -->
+<!-- MODAL GLOBAL DE ADVERTENCIA AL CANCELAR O VOLVER ATRÁS -->
   <div id="modal-cancelar-global" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
       <div class="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
@@ -339,7 +339,7 @@
       </div>
       <h3 class="text-base font-bold text-slate-900 dark:text-white">¿Salir sin guardar?</h3>
       <p class="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
-        Si cierras este formulario ahora, se perderá toda la información que ingresaste.
+        Si sales ahora, se perderá toda la información que ingresaste.
       </p>
       <div class="mt-5 flex items-center justify-end gap-2.5">
         <button
@@ -360,14 +360,67 @@
     </div>
   </div>
 
+  <!-- VISOR FLOTANTE CON ZOOM TÁCTIL Y ARRASTRE PARA DISEÑOS -->
+  <div id="modal-zoom-imagen" class="hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-sm flex flex-col">
+    <div class="h-14 px-4 flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 text-white shrink-0">
+      <p id="zoom-titulo" class="text-xs sm:text-sm font-semibold truncate">Vista de diseño</p>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="KotoduoUI.zoomAjustar(-0.5)" title="Alejar" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition">
+          <i data-lucide="zoom-out" class="w-4 h-4"></i>
+        </button>
+        <button type="button" onclick="KotoduoUI.zoomReiniciar()" id="zoom-porcentaje" title="Restablecer zoom" class="px-2.5 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold transition">
+          100%
+        </button>
+        <button type="button" onclick="KotoduoUI.zoomAjustar(0.5)" title="Acercar" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition">
+          <i data-lucide="zoom-in" class="w-4 h-4"></i>
+        </button>
+        <button type="button" onclick="KotoduoUI.cerrarZoom()" title="Cerrar visor" class="w-9 h-9 rounded-lg bg-rose-600 hover:bg-rose-500 flex items-center justify-center ml-1 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <div
+      id="zoom-escenario"
+      class="flex-1 overflow-hidden flex items-center justify-center select-none relative"
+      style="touch-action: none;"
+    >
+      <img
+        id="zoom-img"
+        src=""
+        alt="Diseño ampliado"
+        draggable="false"
+        class="max-w-full max-h-full object-contain transition-transform duration-75 will-change-transform"
+      />
+    </div>
+
+    <div class="py-2 px-4 text-center text-[11px] text-slate-400 bg-slate-950/90 border-t border-slate-800 shrink-0">
+      Pellizca con dos dedos o usa los botones + / − para acercar · Arrastra para mover · Doble toque para ampliar
+    </div>
+  </div>
+
   <!-- MOTOR GLOBAL DE INTERFAZ KOTODUO -->
   <script>
     window.KotoduoUI = (function () {
       let accionDescartar = null;
       let marcaPulsoInicial = null;
+      let guardiaHistorialActiva = false;
+      let omitiendoGuardiaAtras = false;
       const formulariosModificados = new Set();
 
-const patronesSensibles = [
+      // Estado del visor con zoom
+      let zoomAbierto = false;
+      let zoomScale = 1;
+      let zoomX = 0;
+      let zoomY = 0;
+      let arrastrando = false;
+      let inicioArrastreX = 0;
+      let inicioArrastreY = 0;
+      let distanciaPinchInicial = 0;
+      let escalaPinchInicial = 1;
+      let ultimoToqueMs = 0;
+
+      const patronesSensibles = [
         { regex: /(\$\s*\d|\b\d{1,3}(?:\.\d{3})+\s*(?:clp|pesos|usd)\b|\b(?:clp|usd)\s*\d)/i, msg: 'No ingreses precios ni montos aquí.' },
         { regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/, msg: 'No ingreses correos de contacto en el pedido.' },
         { regex: /(?:\+?56\s*9\s*\d{4}\s*\d{4}|\b9\s?\d{4}[\s-]?\d{4}\b)/, msg: 'No ingreses teléfonos en el pedido.' },
@@ -397,12 +450,76 @@ const patronesSensibles = [
         });
       }
 
+      function activarGuardiaHistorial() {
+        if (!guardiaHistorialActiva) {
+          guardiaHistorialActiva = true;
+          history.pushState({ kotoduoGuard: true }, '', window.location.href);
+        }
+      }
+
       function initFormTracking() {
         document.querySelectorAll('form[data-track-dirty="true"]').forEach((form) => {
           const id = form.id || ('f_' + Math.random().toString(36).slice(2));
           form.id = id;
-          form.addEventListener('input', () => formulariosModificados.add(id));
-          form.addEventListener('change', () => formulariosModificados.add(id));
+          const marcar = () => {
+            formulariosModificados.add(id);
+            activarGuardiaHistorial();
+          };
+          form.addEventListener('input', marcar);
+          form.addEventListener('change', marcar);
+          form.addEventListener('submit', () => {
+            formulariosModificados.delete(id);
+            omitiendoGuardiaAtras = true;
+          });
+        });
+
+        // Aviso del navegador en PC si intenta cerrar pestaña o recargar con cambios sin guardar
+        window.addEventListener('beforeunload', (e) => {
+          if (formulariosModificados.size > 0 && !omitiendoGuardiaAtras) {
+            e.preventDefault();
+            e.returnValue = '';
+          }
+        });
+
+        // Intercepta el botón Atrás del celular/navegador
+        window.addEventListener('popstate', () => {
+          if (omitiendoGuardiaAtras) return;
+
+          if (zoomAbierto) {
+            cerrarZoom(true);
+            return;
+          }
+
+          if (formulariosModificados.size > 0) {
+            // Re-inyecta estado para mantenernos en la página mientras decide
+            history.pushState({ kotoduoGuard: true }, '', window.location.href);
+
+            // Revisa si el formulario sucio está dentro de un modal visible
+            let modalAbierto = null;
+            let formSucio = null;
+            for (const fid of formulariosModificados) {
+              const f = document.getElementById(fid);
+              if (!f) continue;
+              formSucio = f;
+              const contModal = f.closest('.fixed');
+              if (contModal && !contModal.classList.contains('hidden')) {
+                modalAbierto = contModal;
+                break;
+              }
+            }
+
+            accionDescartar = () => {
+              formulariosModificados.clear();
+              if (modalAbierto && formSucio) {
+                formSucio.reset();
+                modalAbierto.classList.add('hidden');
+              } else {
+                omitiendoGuardiaAtras = true;
+                history.go(-2);
+              }
+            };
+            document.getElementById('modal-cancelar-global').classList.remove('hidden');
+          }
         });
       }
 
@@ -425,6 +542,156 @@ const patronesSensibles = [
       function cerrarConfirmacionCancelar() {
         accionDescartar = null;
         document.getElementById('modal-cancelar-global').classList.add('hidden');
+      }
+
+      // --- Visor con Zoom ---
+      function aplicarTransformZoom() {
+        const img = document.getElementById('zoom-img');
+        const pct = document.getElementById('zoom-porcentaje');
+        if (!img) return;
+        if (zoomScale <= 1) {
+          zoomScale = 1;
+          zoomX = 0;
+          zoomY = 0;
+        }
+        img.style.transform = `translate3d(${zoomX}px, ${zoomY}px, 0) scale(${zoomScale})`;
+        img.style.cursor = zoomScale > 1 ? (arrastrando ? 'grabbing' : 'grab') : 'zoom-in';
+        if (pct) pct.textContent = Math.round(zoomScale * 100) + '%';
+      }
+
+      function abrirZoom(src, titulo) {
+        const modal = document.getElementById('modal-zoom-imagen');
+        const img = document.getElementById('zoom-img');
+        const label = document.getElementById('zoom-titulo');
+        if (!modal || !img) return;
+        img.src = src;
+        if (label) label.textContent = titulo || 'Vista de diseño';
+        zoomScale = 1;
+        zoomX = 0;
+        zoomY = 0;
+        zoomAbierto = true;
+        aplicarTransformZoom();
+        modal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        history.pushState({ kotoduoZoom: true }, '', window.location.href);
+      }
+
+      function cerrarZoom(desdePopstate) {
+        const modal = document.getElementById('modal-zoom-imagen');
+        if (!modal || !zoomAbierto) return;
+        zoomAbierto = false;
+        modal.classList.add('hidden');
+        document.body.style.overflow = '';
+        if (!desdePopstate && history.state && history.state.kotoduoZoom) {
+          history.back();
+        }
+      }
+
+      function zoomAjustar(delta) {
+        zoomScale = Math.min(4, Math.max(1, +(zoomScale + delta).toFixed(2)));
+        aplicarTransformZoom();
+      }
+
+      function zoomReiniciar() {
+        zoomScale = 1;
+        zoomX = 0;
+        zoomY = 0;
+        aplicarTransformZoom();
+      }
+
+      function initZoomLightbox() {
+        document.querySelectorAll('[data-zoom-src]').forEach((el) => {
+          el.addEventListener('click', (e) => {
+            e.preventDefault();
+            abrirZoom(el.dataset.zoomSrc, el.dataset.zoomTitle || 'Vista de diseño');
+          });
+        });
+
+        const escenario = document.getElementById('zoom-escenario');
+        if (!escenario) return;
+
+        // Rueda del mouse en PC
+        escenario.addEventListener('wheel', (e) => {
+          if (!zoomAbierto) return;
+          e.preventDefault();
+          zoomAjustar(e.deltaY < 0 ? 0.35 : -0.35);
+        }, { passive: false });
+
+        // Doble clic en PC
+        escenario.addEventListener('dblclick', () => {
+          zoomScale = zoomScale > 1 ? 1 : 2.5;
+          if (zoomScale === 1) { zoomX = 0; zoomY = 0; }
+          aplicarTransformZoom();
+        });
+
+        // Arrastre con mouse en PC
+        escenario.addEventListener('mousedown', (e) => {
+          if (zoomScale <= 1) return;
+          arrastrando = true;
+          inicioArrastreX = e.clientX - zoomX;
+          inicioArrastreY = e.clientY - zoomY;
+          aplicarTransformZoom();
+        });
+        window.addEventListener('mousemove', (e) => {
+          if (!arrastrando) return;
+          zoomX = e.clientX - inicioArrastreX;
+          zoomY = e.clientY - inicioArrastreY;
+          aplicarTransformZoom();
+        });
+        window.addEventListener('mouseup', () => {
+          if (!arrastrando) return;
+          arrastrando = false;
+          aplicarTransformZoom();
+        });
+
+        // Gestos táctiles (pellizco con 2 dedos, arrastre con 1 dedo y doble toque)
+        const distDosDedos = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+
+        escenario.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 2) {
+            arrastrando = false;
+            distanciaPinchInicial = distDosDedos(e.touches);
+            escalaPinchInicial = zoomScale;
+          } else if (e.touches.length === 1) {
+            const ahora = Date.now();
+            if (ahora - ultimoToqueMs < 280) {
+              zoomScale = zoomScale > 1 ? 1 : 2.5;
+              if (zoomScale === 1) { zoomX = 0; zoomY = 0; }
+              aplicarTransformZoom();
+              ultimoToqueMs = 0;
+              return;
+            }
+            ultimoToqueMs = ahora;
+            if (zoomScale > 1) {
+              arrastrando = true;
+              inicioArrastreX = e.touches[0].clientX - zoomX;
+              inicioArrastreY = e.touches[0].clientY - zoomY;
+            }
+          }
+        }, { passive: true });
+
+        escenario.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && distanciaPinchInicial > 0) {
+            e.preventDefault();
+            const factor = distDosDedos(e.touches) / distanciaPinchInicial;
+            zoomScale = Math.min(4, Math.max(1, +(escalaPinchInicial * factor).toFixed(2)));
+            aplicarTransformZoom();
+          } else if (e.touches.length === 1 && arrastrando && zoomScale > 1) {
+            e.preventDefault();
+            zoomX = e.touches[0].clientX - inicioArrastreX;
+            zoomY = e.touches[0].clientY - inicioArrastreY;
+            aplicarTransformZoom();
+          }
+        }, { passive: false });
+
+        escenario.addEventListener('touchend', (e) => {
+          if (e.touches.length < 2) distanciaPinchInicial = 0;
+          if (e.touches.length === 0) arrastrando = false;
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && zoomAbierto) cerrarZoom();
+        });
       }
 
       function initPasswordMeters() {
@@ -547,6 +814,7 @@ const patronesSensibles = [
         if (window.lucide) lucide.createIcons();
         initProgressBars();
         initFormTracking();
+        initZoomLightbox();
         initPasswordMeters();
         initSensitiveGuards();
         initCharCounters();
@@ -568,6 +836,10 @@ const patronesSensibles = [
         togglePasswordVisibility,
         confirmarCancelar,
         cerrarConfirmacionCancelar,
+        abrirZoom,
+        cerrarZoom,
+        zoomAjustar,
+        zoomReiniciar,
       };
     })();
   </script>

@@ -1,0 +1,15 @@
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+asgiref==3.13.0
+cffi==2.1.1
+Django==5.2.19
+django-axes==9.1.0
+fonttools==4.69.1
+fpdf2==2.9.0
+pillow==13.0.0
+pycparser==3.12
+PyMySQL==1.2.4
+python-dotenv==1.2.4
+sqlparse==0.6.1
+tzdata==2026.6
+whitenoise==6.12.0

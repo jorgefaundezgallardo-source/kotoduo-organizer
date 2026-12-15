@@ -20,11 +20,12 @@ urlpatterns = [
     path('usuarios/plantilla-csv/', usuarios_views.descargar_plantilla_csv, name='descargar_plantilla_csv'),
     path('usuarios/importar-csv/', usuarios_views.importar_usuarios_csv, name='importar_usuarios_csv'),
 
-    # Órdenes, Kanban, Diseños, Auditoría y Pulso en vivo
+    # Órdenes, Kanban, Diseños, PDF, Auditoría y Pulso en vivo
     path('taller/', ordenes_views.bandeja_operario, name='bandeja_operario'),
     path('tablero/', ordenes_views.tablero_admin, name='tablero_admin'),
     path('ordenes/crear/', ordenes_views.crear_orden, name='crear_orden'),
     path('ordenes/<int:orden_id>/', ordenes_views.detalle_orden, name='detalle_orden'),
+    path('ordenes/<int:orden_id>/pdf/', ordenes_views.descargar_avance_pdf, name='descargar_avance_pdf'),
     path('ordenes/<int:orden_id>/editar/', ordenes_views.editar_orden, name='editar_orden'),
     path('ordenes/<int:orden_id>/anular/', ordenes_views.anular_orden, name='anular_orden'),
     path('ordenes/<int:orden_id>/aprobar/', ordenes_views.aprobar_diseno, name='aprobar_diseno'),
@@ -42,5 +43,7 @@ urlpatterns = [
     path('alertas/', alertas_views.panel_alertas, name='panel_alertas'),
     path('alertas/<int:alerta_id>/resolver/', alertas_views.resolver_alerta, name='resolver_alerta'),
     path('insumos/crear/', alertas_views.crear_insumo, name='crear_insumo'),
+    path('insumos/<int:insumo_id>/editar/', alertas_views.editar_insumo, name='editar_insumo'),
     path('insumos/<int:insumo_id>/estado/', alertas_views.alternar_estado_insumo, name='alternar_estado_insumo'),
+    path('insumos/<int:insumo_id>/eliminar/', alertas_views.eliminar_insumo, name='eliminar_insumo'),
 ]

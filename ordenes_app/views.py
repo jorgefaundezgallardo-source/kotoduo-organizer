@@ -1,11 +1,13 @@
 import os
 from PIL import Image
+from fpdf import FPDF
+from fpdf.enums import XPos, YPos
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max, Q
-from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -57,6 +59,24 @@ def _validar_archivo_diseno(archivo):
         except Exception:
             return 'El archivo de imagen está dañado o no es una imagen válida.'
     return None
+
+
+def _limpiar_pdf(texto):
+    """Normaliza caracteres para fuentes estándar Latin-1 en FPDF2 sin errores de codificación."""
+    reemplazos = {
+        '—': '-',
+        '–': '-',
+        '·': '-',
+        '•': '-',
+        '“': '"',
+        '”': '"',
+        '’': "'",
+        '\r': '',
+    }
+    resultado = str(texto or '')
+    for orig, dest in reemplazos.items():
+        resultado = resultado.replace(orig, dest)
+    return resultado.encode('latin-1', 'replace').decode('latin-1')
 
 
 @rol_requerido(['OPERARIO', 'PRODUCCION', 'ADMIN'])
@@ -154,10 +174,11 @@ def tablero_admin(request):
     )
 
 
-@rol_requerido(['ADMIN'])
+@rol_requerido(['ADMIN', 'PRODUCCION', 'VENDEDOR'])
 @require_POST
 def crear_orden(request):
-    """HU-01 / REQ-F-01: Crea una orden con prioridad, cantidad y filtro anti-datos sensibles."""
+    """HU-01 / REQ-F-01: Crea una orden en espera usando una plantilla de ruta productiva."""
+    destino = 'vista_vendedor' if request.user.rol == 'VENDEDOR' else 'tablero_admin'
     plantilla_id = request.POST.get('plantilla_id')
     descripcion = request.POST.get('descripcion', '').strip()[:200]
     especificaciones = request.POST.get('especificaciones', '').strip()[:1000]
@@ -168,7 +189,7 @@ def crear_orden(request):
 
     if not descripcion or not plantilla_id:
         messages.error(request, 'Debes indicar una descripción y seleccionar una plantilla de ruta.')
-        return redirect('tablero_admin')
+        return redirect(destino)
 
     try:
         validar_texto_sin_datos_sensibles(descripcion)
@@ -176,14 +197,14 @@ def crear_orden(request):
         cantidad_unidades = validar_cantidad_unidades(cantidad_raw)
     except ValidationError as exc:
         messages.error(request, exc.messages[0])
-        return redirect('tablero_admin')
+        return redirect(destino)
 
     fecha_compromiso = None
     if fecha_raw:
         fecha_compromiso = parse_date(fecha_raw)
         if fecha_compromiso is None:
             messages.error(request, 'La fecha compromiso ingresada no es válida.')
-            return redirect('tablero_admin')
+            return redirect(destino)
 
     if prioridad not in ('NORMAL', 'URGENTE'):
         prioridad = 'NORMAL'
@@ -192,13 +213,13 @@ def crear_orden(request):
     primera_etapa = plantilla.etapas.order_by('orden_secuencia').first()
     if not primera_etapa:
         messages.error(request, 'La plantilla seleccionada no tiene etapas configuradas.')
-        return redirect('tablero_admin')
+        return redirect(destino)
 
     if archivo:
         error_archivo = _validar_archivo_diseno(archivo)
         if error_archivo:
             messages.error(request, error_archivo)
-            return redirect('tablero_admin')
+            return redirect(destino)
 
     with transaction.atomic():
         ultimo_id = OrdenTrabajo.objects.aggregate(max_id=Max('id'))['max_id'] or 1000
@@ -222,7 +243,7 @@ def crear_orden(request):
             etapa_origen=None,
             etapa_destino=primera_etapa,
             accion='CREACION_ORDEN',
-            observacion=f'Creada ({plantilla.nombre_rubro} · {cantidad_unidades} u. · {prioridad}).',
+            observacion=f'Ingresada en espera ({plantilla.nombre_rubro} · {cantidad_unidades} u. · {prioridad}).',
         )
         if archivo:
             ArchivoDiseno.objects.create(
@@ -234,11 +255,14 @@ def crear_orden(request):
                 subido_por=request.user,
             )
 
-    messages.success(request, f'Orden {orden.codigo_orden} creada correctamente.')
-    return redirect('tablero_admin')
+    messages.success(
+        request,
+        f'Orden {orden.codigo_orden} creada en espera de aprobación de diseño.',
+    )
+    return redirect(destino)
 
 
-@rol_requerido(['ADMIN'])
+@rol_requerido(['ADMIN', 'PRODUCCION'])
 @require_POST
 def editar_orden(request, orden_id):
     """Permite corregir descripción, especificaciones, cantidad, prioridad o fecha antes de terminar."""
@@ -333,10 +357,10 @@ def anular_orden(request, orden_id):
     return redirect('tablero_admin')
 
 
-@rol_requerido(['ADMIN'])
+@rol_requerido(['ADMIN', 'PRODUCCION'])
 @require_POST
 def aprobar_diseno(request, orden_id):
-    """HU-05 / REQ-F-06: Solo el Administrador desbloquea el avance a manufactura."""
+    """HU-05 / REQ-F-06: Administración o Coordinación desbloquean el avance a manufactura."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
     if orden.estado_general == 'ANULADA':
         messages.error(request, 'No se puede aprobar una orden anulada.')
@@ -364,7 +388,7 @@ def aprobar_diseno(request, orden_id):
     return redirect('tablero_admin')
 
 
-@rol_requerido(['ADMIN'])
+@rol_requerido(['ADMIN', 'PRODUCCION'])
 @require_POST
 def rechazar_diseno(request, orden_id):
     """Solicita corrección de diseño bloqueando manufactura hasta subir nueva versión."""
@@ -413,7 +437,7 @@ def avanzar_etapa(request, orden_id):
         return HttpResponseForbidden('No se puede avanzar una orden anulada.')
 
     if not orden.diseno_aprobado:
-        return HttpResponseForbidden('Bloqueado: no se puede avanzar sin la aprobación de diseño por Administración.')
+        return HttpResponseForbidden('Bloqueado: no se puede avanzar sin la aprobación de diseño.')
 
     if request.user.rol == 'OPERARIO' and orden.etapa_actual.nombre_area != request.user.area_especialidad:
         return HttpResponseForbidden('Acceso denegado: esta orden no corresponde a tu área de especialidad.')
@@ -455,10 +479,10 @@ def avanzar_etapa(request, orden_id):
     return redirect('redireccion_rol')
 
 
-@rol_requerido(['ADMIN'])
+@rol_requerido(['ADMIN', 'PRODUCCION'])
 @require_POST
 def revertir_etapa(request, orden_id):
-    """Solo el Administrador puede revertir una orden a su etapa anterior."""
+    """Administración o Coordinación pueden revertir una orden a su etapa anterior."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
     if orden.estado_general == 'ANULADA':
         messages.error(request, 'No se puede revertir una orden anulada.')
@@ -484,7 +508,7 @@ def revertir_etapa(request, orden_id):
             etapa_origen=etapa_origen,
             etapa_destino=etapa_anterior,
             accion='REVERSION_ETAPA',
-            observacion='Reversión manual autorizada por Administrador.',
+            observacion=f'Reversión autorizada ({etapa_origen.nombre_etapa} -> {etapa_anterior.nombre_etapa}).',
         )
 
     messages.success(request, f'Orden {orden.codigo_orden} revertida a {etapa_anterior.nombre_etapa}.')
@@ -545,6 +569,129 @@ def ver_archivo_diseno(request, archivo_id):
     )
 
 
+@rol_requerido(['ADMIN', 'PRODUCCION', 'VENDEDOR'])
+def descargar_avance_pdf(request, orden_id):
+    """Genera un reporte PDF limpio de avance para compartir con el cliente (sin datos internos)."""
+    orden = get_object_or_404(
+        OrdenTrabajo.objects.select_related('plantilla', 'etapa_actual').prefetch_related('plantilla__etapas'),
+        id=orden_id,
+    )
+    ahora = timezone.localtime(timezone.now())
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.add_page()
+
+    # Encabezado corporativo
+    pdf.set_fill_color(30, 41, 59)
+    pdf.rect(0, 0, 210, 32, style='F')
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font('Helvetica', 'B', 16)
+    pdf.set_xy(15, 9)
+    pdf.cell(0, 8, _limpiar_pdf('KotoduoOrganizer - Reporte de Avance de Pedido'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font('Helvetica', '', 9)
+    pdf.set_x(15)
+    pdf.cell(
+        0,
+        6,
+        _limpiar_pdf(f'Documento informativo para cliente - Emitido el {ahora.strftime("%d/%m/%Y %H:%M")}'),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+
+    # Resumen general del pedido
+    pdf.ln(12)
+    pdf.set_text_color(15, 23, 42)
+    pdf.set_font('Helvetica', 'B', 13)
+    pdf.cell(0, 8, _limpiar_pdf(f'Pedido {orden.codigo_orden} - {orden.descripcion}'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.ln(2)
+    pdf.set_fill_color(248, 250, 252)
+    pdf.set_draw_color(226, 232, 240)
+    fecha_entrega = orden.fecha_compromiso.strftime('%d/%m/%Y') if orden.fecha_compromiso else 'Por confirmar'
+    estado_diseno = 'Aprobado para taller' if orden.diseno_aprobado else 'En revision / por aprobar'
+
+    filas_resumen = [
+        ('Rubro / Ruta productiva:', orden.plantilla.nombre_rubro),
+        ('Cantidad solicitada:', f'{orden.cantidad_unidades} unidades'),
+        ('Estado actual:', f'{orden.get_estado_general_display()} ({orden.porcentaje_avance()}% de avance)'),
+        ('Etapa en curso:', orden.etapa_actual.nombre_etapa),
+        ('Validacion de diseno:', estado_diseno),
+        ('Fecha compromiso:', fecha_entrega),
+    ]
+    for etiqueta, valor in filas_resumen:
+        pdf.set_font('Helvetica', 'B', 10)
+        pdf.cell(52, 8, _limpiar_pdf(etiqueta), border=1, fill=True)
+        pdf.set_font('Helvetica', '', 10)
+        pdf.cell(0, 8, _limpiar_pdf(valor), border=1, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    # Barra visual de avance
+    pdf.ln(6)
+    avance = orden.porcentaje_avance()
+    pdf.set_font('Helvetica', 'B', 10)
+    pdf.cell(0, 6, _limpiar_pdf(f'Progreso productivo: {avance}%'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    y_barra = pdf.get_y() + 1
+    pdf.set_fill_color(226, 232, 240)
+    pdf.rect(15, y_barra, 180, 6, style='F')
+    if avance > 0:
+        if orden.estado_general == 'TERMINADA':
+            pdf.set_fill_color(16, 185, 129)
+        else:
+            pdf.set_fill_color(79, 70, 229)
+        pdf.rect(15, y_barra, 180 * (avance / 100.0), 6, style='F')
+    pdf.ln(12)
+
+    # Detalle de etapas de la ruta
+    pdf.set_font('Helvetica', 'B', 11)
+    pdf.cell(0, 8, _limpiar_pdf('Detalle de etapas de fabricacion'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_fill_color(241, 245, 249)
+    pdf.set_font('Helvetica', 'B', 9)
+    pdf.cell(16, 8, 'Paso', border=1, fill=True, align='C')
+    pdf.cell(76, 8, 'Etapa', border=1, fill=True)
+    pdf.cell(48, 8, 'Area', border=1, fill=True)
+    pdf.cell(40, 8, 'Estado', border=1, fill=True, align='C', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_font('Helvetica', '', 9)
+    for etapa in orden.plantilla.etapas.all():
+        if orden.estado_general == 'ANULADA':
+            estado_etapa = 'Anulada'
+        elif orden.estado_general == 'TERMINADA' or etapa.orden_secuencia < orden.etapa_actual.orden_secuencia:
+            estado_etapa = 'Completada'
+        elif etapa.id == orden.etapa_actual.id:
+            estado_etapa = 'En curso' if orden.diseno_aprobado else 'Esperando aprobacion'
+        else:
+            estado_etapa = 'Pendiente'
+
+        pdf.cell(16, 8, str(etapa.orden_secuencia), border=1, align='C')
+        pdf.cell(76, 8, _limpiar_pdf(etapa.nombre_etapa), border=1)
+        pdf.cell(48, 8, _limpiar_pdf(etapa.get_nombre_area_display()), border=1)
+        pdf.cell(40, 8, _limpiar_pdf(estado_etapa), border=1, align='C', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    if orden.especificaciones:
+        pdf.ln(6)
+        pdf.set_font('Helvetica', 'B', 10)
+        pdf.cell(0, 7, _limpiar_pdf('Especificaciones tecnicas registradas'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_font('Helvetica', '', 9)
+        pdf.multi_cell(0, 6, _limpiar_pdf(orden.especificaciones), border=1)
+
+    pdf.ln(8)
+    pdf.set_text_color(100, 116, 139)
+    pdf.set_font('Helvetica', 'I', 8)
+    pdf.cell(
+        0,
+        5,
+        _limpiar_pdf('Reporte generado por KotoduoOrganizer. No incluye informacion interna de personal ni valores comerciales.'),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+
+    contenido_pdf = bytes(pdf.output())
+    response = HttpResponse(contenido_pdf, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="avance_{orden.codigo_orden}.pdf"'
+    return response
+
+
 @login_required
 def detalle_orden(request, orden_id):
     orden = get_object_or_404(
@@ -570,7 +717,7 @@ def detalle_orden(request, orden_id):
 
 @rol_requerido(['VENDEDOR', 'ADMIN', 'PRODUCCION'])
 def vista_vendedor(request):
-    """HU-06 / REQ-F-07: Consulta de estados de solo lectura usando ORM parametrizado (anti-SQLi)."""
+    """HU-06 / REQ-F-07: Consulta de estados e ingreso de pedidos en espera para ventas."""
     busqueda = request.GET.get('q', '').strip()
     estado_filtro = request.GET.get('estado', '').strip().upper()
 
@@ -585,6 +732,7 @@ def vista_vendedor(request):
     if estado_filtro in ('PENDIENTE', 'EN_PROCESO', 'TERMINADA'):
         ordenes = ordenes.filter(estado_general=estado_filtro)
 
+    plantillas = PlantillaRuta.objects.filter(activa=True).prefetch_related('etapas')
     return render(
         request,
         'ordenes/vista_vendedor.html',
@@ -592,6 +740,7 @@ def vista_vendedor(request):
             'ordenes': ordenes,
             'busqueda': busqueda,
             'estado_filtro': estado_filtro,
+            'plantillas': plantillas,
         },
     )
 

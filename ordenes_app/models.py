@@ -172,6 +172,19 @@ class ArchivoDiseno(models.Model):
         return f"Orden {self.orden.codigo_orden} - v{self.version} ({self.nombre_original})"
 
 
+class AuditoriaQuerySet(models.QuerySet):
+    """Bloquea modificaciones y borrados masivos vía ORM (QuerySet.update / delete)."""
+
+    def update(self, **kwargs):
+        raise ValueError('Los registros de auditoría son inmutables y no pueden modificarse masivamente.')
+
+    def delete(self):
+        raise ValueError('Los registros de auditoría son inmutables y no pueden eliminarse masivamente.')
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValueError('Los registros de auditoría son inmutables y no pueden modificarse masivamente.')
+
+
 class AuditoriaEstado(models.Model):
     id_log = models.BigAutoField(primary_key=True)
     orden = models.ForeignKey(
@@ -182,6 +195,20 @@ class AuditoriaEstado(models.Model):
         related_name='historial_estados',
     )
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.RESTRICT, related_name='acciones_auditoria')
+    rol_en_evento = models.CharField(
+        max_length=20,
+        choices=Usuario.ROL_CHOICES,
+        blank=True,
+        default='',
+        help_text='Foto histórica del rol que tenía el usuario al ejecutar la acción.',
+    )
+    area_en_evento = models.CharField(
+        max_length=30,
+        choices=Usuario.AREA_CHOICES,
+        blank=True,
+        default='',
+        help_text='Foto histórica del sector del usuario al ejecutar la acción.',
+    )
     etapa_origen = models.ForeignKey(
         Etapa,
         on_delete=models.RESTRICT,
@@ -200,6 +227,8 @@ class AuditoriaEstado(models.Model):
     observacion = models.CharField(max_length=255, blank=True)
     fecha_hora = models.DateTimeField(auto_now_add=True, db_index=True)
 
+    objects = AuditoriaQuerySet.as_manager()
+
     class Meta:
         db_table = 'auditoria_estado'
         verbose_name = 'Auditoría de Estado'
@@ -213,6 +242,11 @@ class AuditoriaEstado(models.Model):
     def save(self, *args, **kwargs):
         if self.pk is not None:
             raise ValueError('Los registros de auditoría son inmutables y no pueden modificarse.')
+        if self.usuario_id:
+            if not self.rol_en_evento:
+                self.rol_en_evento = self.usuario.rol
+            if not self.area_en_evento:
+                self.area_en_evento = self.usuario.area_especialidad
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -220,4 +254,5 @@ class AuditoriaEstado(models.Model):
 
     def __str__(self):
         ref = self.orden.codigo_orden if self.orden else 'SISTEMA'
-        return f"[{self.fecha_hora:%Y-%m-%d %H:%M}] {ref} ({self.accion}) por {self.usuario.username}"
+        rol_txt = self.get_rol_en_evento_display() or self.usuario.get_rol_display()
+        return f"[{self.fecha_hora:%Y-%m-%d %H:%M}] {ref} ({self.accion}) por {self.usuario.username} [{rol_txt}]"

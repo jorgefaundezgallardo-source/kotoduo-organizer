@@ -12,21 +12,21 @@ Proyecto Integrado (TIHV43) · INACAP Sede Temuco · Grupo 7 (Sección AP-N4-C1-
 | Entorno | Sistema y Runtime | Base de Datos y Servidor |
 | :--- | :--- | :--- |
 | **Desarrollo Local** | Windows 11 · Python 3.11.9 (`venv`) · Django 5.2.19 | MySQL 8 (motor InnoDB, 3FN) vía WampServer |
-| **Producción Cloud** | Linux (PythonAnywhere) · Python 3.13.1 (`venv`) · Django 6.1.3 | SQLite3 relacional (`USE_SQLITE=True`) · WSGI + Force HTTPS |
-| **App Móvil (APK)** | Android Studio · Kotlin (Min SDK API 24 / Android 7.0+) | WebView nativo con `CookieManager`, carga de archivos y vista offline |
+| **Producción Cloud** | Ubuntu 22.04.5 LTS (PythonAnywhere) · Python 3.13 (`venv`) | SQLite3 relacional (`USE_SQLITE=True`) · WSGI + Force HTTPS |
+| **App Móvil (APK)** | Android Studio · Kotlin (Min SDK API 24 / Android 7.0+) | WebView nativo con `CookieManager`, visor con zoom y alerta offline |
 
 ## Stack Tecnológico y Funcionalidades
-- **Backend:** Python, Django (MVT modular en `kotoduo_core`, `usuarios_app`, `ordenes_app`, `alertas_app`), PyMySQL, python-dotenv, WhiteNoise.
-- **Frontend:** HTML5, Tailwind CSS, tipografía Inter e íconos Lucide. Modo oscuro por defecto con cambio instantáneo a modo claro, barra lateral en PC y barra de navegación inferior en móvil.
-- **Flujo Productivo:** Tablero Kanban con indicadores KPI, búsqueda, filtros por prioridad (`Normal` / `Urgente`), cantidades, fechas de entrega, miniaturas protegidas de diseño, bandeja móvil por sector y actualización liviana en vivo (`/api/pulso-estado/`).
-- **Gestión Administrativa:** Creación, edición, corrección de diseño y anulación lógica de pedidos; gestión completa de equipo (creación manual, cambio de rol/sector, importación masiva CSV y cambio de contraseña en *Mi Cuenta*); catálogo de insumos con prevención de alertas duplicadas; e historial filtrable.
-- **Seguridad (OWASP y Ley 19.628):** Hashing Argon2, RBAC de 4 roles (`ADMIN`, `PRODUCCION`, `OPERARIO`, `VENDEDOR`), revocación automática de privilegios al cambiar rol, bloqueo por fuerza bruta (`django-axes`, 5 intentos / 15 min, pantalla `HTTP 429`), validación Pillow + UUID en diseños, bloqueo activo de montos/datos personales en órdenes y bitácora inmutable `AuditoriaEstado`.
-- **Pruebas:** `pytest-django` (**15/15 PASSED**, `CP-01` a `CP-16`, detalle en `evidencias_pytest.txt`) y `Locust` (50 usuarios concurrentes, 1.450 solicitudes, 0% fallos, P95 de 1.800 ms en consultas).
+- **Backend:** Python, Django (MVT modular en `kotoduo_core`, `usuarios_app`, `ordenes_app`, `alertas_app`), PyMySQL, python-dotenv, WhiteNoise, `fpdf2`.
+- **Frontend:** HTML5, Tailwind CSS, tipografía Inter e íconos Lucide. Modo oscuro por defecto con cambio a modo claro, visor táctil con zoom para diseños y protección al retroceder con formularios sin guardar.
+- **Flujo Productivo:** Vendedor ingresa pedidos en espera derivando por plantilla; Coordinador (`PRODUCCION`) y Administrador aprueban/corrigen diseños, gestionan el Kanban y revierten etapas; reporte de avance descargable en **PDF** para clientes sin datos internos.
+- **Insumos Preventivos:** Reporte rápido sin duplicados abiertos, ordenamiento por urgencia e historial de quiebres, edición controlada por Coordinación y eliminación restringida al Administrador solo sin historial asociado.
+- **Seguridad (OWASP y Ley 19.628):** Hashing Argon2, RBAC de 4 roles con revocación automática de `is_staff`/`is_superuser`, bloqueo fuerza bruta (`django-axes` HTTP 429), validación Pillow + UUID, bloqueo de montos/datos personales y bitácora inmutable reforzada en **tres capas** (`save/delete`, `QuerySet.update/delete` y **triggers SQL** `BEFORE UPDATE`/`BEFORE DELETE` con foto histórica de rol y sector).
+- **Pruebas:** `pytest-django` (**21/21 PASSED**, `CP-01` a `CP-22`, evidencias en `evidencias_pytest.txt`) y `Locust` (`CP-06`).
 
 ## Ejecución Rápida en Local
 1. Clonar el repositorio y crear la base de datos `db_kotoduo` en MySQL (WampServer/XAMPP).
-2. Copiar `.env.example` a `.env` y completar las credenciales locales (`SECRET_KEY`, `DB_USER`, `DB_PASSWORD`).
-3. Crear y activar el entorno virtual, luego instalar dependencias:
+2. Copiar `.env.example` a `.env` y completar credenciales (`SECRET_KEY`, `DB_USER`, `DB_PASSWORD`).
+3. Crear y activar el entorno virtual e instalar dependencias fijadas:
    ```bash
    python -m venv venv
    pip install -r requirements.txt

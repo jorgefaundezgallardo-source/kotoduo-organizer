@@ -2,6 +2,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import DatabaseError, connection, transaction
 from django.test import Client
 from django.urls import reverse
 
@@ -19,6 +20,12 @@ def datos_base(db):
         area_especialidad='GENERAL',
         is_staff=True,
         is_superuser=True,
+    )
+    produccion = Usuario.objects.create_user(
+        username='prod_test',
+        password='PasswordSegura2026!',
+        rol='PRODUCCION',
+        area_especialidad='GENERAL',
     )
     operario = Usuario.objects.create_user(
         username='op_test',
@@ -64,6 +71,7 @@ def datos_base(db):
 
     return {
         'admin': admin,
+        'produccion': produccion,
         'operario': operario,
         'vendedor': vendedor,
         'plantilla': plantilla,
@@ -142,7 +150,7 @@ def test_cp05_vendedor_no_puede_aprobar_diseno(datos_base):
 
 @pytest.mark.django_db
 def test_cp07_inmutabilidad_bitacora_y_acceso_restringido(datos_base):
-    """CP-07 (SEG-04): Un Operario no accede a /auditoria/ y los registros no pueden editarse ni borrarse."""
+    """CP-07 (SEG-04): Bloquea acceso a /auditoria/, save/delete, QuerySet.update/delete y SQL directo vía triggers."""
     client = Client()
     client.force_login(datos_base['operario'])
     resp = client.get(reverse('vista_auditoria'))
@@ -153,12 +161,37 @@ def test_cp07_inmutabilidad_bitacora_y_acceso_restringido(datos_base):
         usuario=datos_base['admin'],
         etapa_destino=datos_base['etapa1'],
         accion='CREACION_ORDEN',
+        observacion='Registro original',
     )
+
+    # 1. Bloqueo a nivel de modelo
     with pytest.raises(ValueError):
         log.observacion = 'Intento de alteración'
         log.save()
     with pytest.raises(ValueError):
         log.delete()
+
+    # 2. Bloqueo a nivel de QuerySet masivo (ORM)
+    with pytest.raises(ValueError):
+        AuditoriaEstado.objects.filter(pk=log.pk).update(observacion='Alteración masiva')
+    with pytest.raises(ValueError):
+        AuditoriaEstado.objects.filter(pk=log.pk).delete()
+
+    # 3. Bloqueo a nivel de motor de base de datos (triggers BEFORE UPDATE / BEFORE DELETE)
+    with pytest.raises(DatabaseError):
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE auditoria_estado SET observacion = 'SQL directo' WHERE id_log = %s",
+                    [log.pk],
+                )
+    with pytest.raises(DatabaseError):
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("DELETE FROM auditoria_estado WHERE id_log = %s", [log.pk])
+
+    log.refresh_from_db()
+    assert log.observacion == 'Registro original'
 
 
 @pytest.mark.django_db
@@ -231,7 +264,6 @@ def test_cp11_bloqueo_montos_y_datos_sensibles_al_crear_orden(datos_base):
         client.post(url, {'plantilla_id': plantilla.id, 'cantidad_unidades': 10, **datos})
     assert OrdenTrabajo.objects.count() == 2
 
-    # Creación válida con prioridad URGENTE y cantidad dentro de límite
     resp = client.post(
         url,
         {
@@ -274,18 +306,16 @@ def test_cp12_correccion_diseno_y_anulacion_con_auditoria(datos_base):
     assert orden.estado_general == 'ANULADA'
     assert AuditoriaEstado.objects.filter(orden=orden, accion='ANULACION_ORDEN').exists()
 
-    # Una orden anulada jamás puede avanzarse
     resp_avance = client.post(reverse('avanzar_etapa', args=[orden.id]))
     assert resp_avance.status_code == 403
 
 
 @pytest.mark.django_db
 def test_cp13_prevencion_alertas_duplicadas_y_catalogo_insumos(datos_base):
-    """CP-13: Evita alertas duplicadas abiertas y restringe la gestión del catálogo al Administrador."""
+    """CP-13: Evita alertas duplicadas abiertas y restringe la gestión del catálogo a Admin/Coordinación."""
     client = Client()
     client.force_login(datos_base['operario'])
 
-    # Reporta dos veces el mismo insumo: solo debe quedar 1 alerta abierta
     for _ in range(2):
         client.post(
             reverse('reportar_insumo'),
@@ -293,11 +323,9 @@ def test_cp13_prevencion_alertas_duplicadas_y_catalogo_insumos(datos_base):
         )
     assert AlertaInsumo.objects.filter(insumo=datos_base['insumo'], estado='ABIERTA').count() == 1
 
-    # Un operario no puede agregar materiales al catálogo
     resp_op = client.post(reverse('crear_insumo'), {'nombre': 'Tela Softshell', 'categoria': 'Confección'})
     assert resp_op.status_code == 403
 
-    # El Administrador sí puede agregar y pausar materiales
     client.force_login(datos_base['admin'])
     client.post(reverse('crear_insumo'), {'nombre': 'Tela Softshell', 'categoria': 'Confección'})
     nuevo = Insumo.objects.get(nombre='Tela Softshell')
@@ -314,7 +342,6 @@ def test_cp14_traspaso_admin_revocacion_y_cambio_clave_propia(datos_base):
     client = Client()
     client.force_login(datos_base['admin'])
 
-    # Crear un segundo administrador
     client.post(
         reverse('crear_usuario'),
         {
@@ -328,7 +355,6 @@ def test_cp14_traspaso_admin_revocacion_y_cambio_clave_propia(datos_base):
     )
     nuevo_admin = Usuario.objects.get(username='admin_nuevo')
 
-    # El nuevo administrador baja al anterior a Operario de Confección
     client.force_login(nuevo_admin)
     ex_admin = datos_base['admin']
     client.post(
@@ -346,11 +372,9 @@ def test_cp14_traspaso_admin_revocacion_y_cambio_clave_propia(datos_base):
     assert ex_admin.is_staff is False
     assert ex_admin.is_superuser is False
 
-    # El exjefe ya no puede entrar a Equipo
     client.force_login(ex_admin)
     assert client.get(reverse('gestionar_usuarios')).status_code == 403
 
-    # Operario cambia su propia contraseña desde Mi Cuenta
     op = datos_base['operario']
     client.force_login(op)
     client.post(
@@ -405,3 +429,169 @@ def test_cp16_filtros_en_historial_auditoria(datos_base):
     resp = client.get(reverse('vista_auditoria'), {'accion': 'APROBACION_DISENO', 'q': 'KOT-9001'})
     assert resp.status_code == 200
     assert 'KOT-9001' in resp.content.decode('utf-8')
+
+
+@pytest.mark.django_db
+def test_cp17_creacion_orden_desde_plantilla_por_vendedor(datos_base):
+    """CP-17 (Criterio 3.1.5.9): Vendedor crea pedido desde plantilla en espera, asignado a etapa 1 y bloqueado."""
+    client = Client()
+    client.force_login(datos_base['vendedor'])
+
+    resp = client.post(
+        reverse('crear_orden'),
+        {
+            'plantilla_id': datos_base['plantilla'].id,
+            'descripcion': 'Camisetas Torneo Escolar',
+            'especificaciones': '25 unidades sublimación completa',
+            'cantidad_unidades': 25,
+            'prioridad': 'NORMAL',
+        },
+    )
+    assert resp.status_code == 302
+    assert resp.url == reverse('vista_vendedor')
+
+    orden = OrdenTrabajo.objects.get(descripcion='Camisetas Torneo Escolar')
+    assert orden.plantilla == datos_base['plantilla']
+    assert orden.etapa_actual == datos_base['etapa1']
+    assert orden.estado_general == 'PENDIENTE'
+    assert orden.diseno_aprobado is False
+    assert orden.creado_por == datos_base['vendedor']
+    assert AuditoriaEstado.objects.filter(orden=orden, accion='CREACION_ORDEN', usuario=datos_base['vendedor']).exists()
+
+    # Vendedor sigue sin poder aprobar su propio pedido
+    assert client.post(reverse('aprobar_diseno', args=[orden.id])).status_code == 403
+
+
+@pytest.mark.django_db
+def test_cp18_reversion_etapa_por_coordinador_con_auditoria(datos_base):
+    """CP-18 (Criterio 3.1.5.9): Coordinador puede avanzar y revertir una orden a su etapa anterior con trazabilidad."""
+    client = Client()
+    client.force_login(datos_base['produccion'])
+    orden = datos_base['orden_aprobada']
+
+    client.post(reverse('avanzar_etapa', args=[orden.id]))
+    orden.refresh_from_db()
+    assert orden.etapa_actual == datos_base['etapa2']
+
+    resp_rev = client.post(reverse('revertir_etapa', args=[orden.id]))
+    assert resp_rev.status_code == 302
+    orden.refresh_from_db()
+    assert orden.etapa_actual == datos_base['etapa1']
+    assert AuditoriaEstado.objects.filter(
+        orden=orden,
+        accion='REVERSION_ETAPA',
+        usuario=datos_base['produccion'],
+        etapa_origen=datos_base['etapa2'],
+        etapa_destino=datos_base['etapa1'],
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_cp19_resolucion_alerta_insumo_con_trazabilidad(datos_base):
+    """CP-19 (Criterio 3.1.5.9): Coordinador resuelve alerta de insumo y queda registrada en bitácora."""
+    alerta = AlertaInsumo.objects.create(
+        insumo=datos_base['insumo'],
+        orden_relacionada=datos_base['orden_aprobada'],
+        reportado_por=datos_base['operario'],
+        urgencia='ALTA',
+        detalle='Queda medio litro',
+    )
+    client = Client()
+    client.force_login(datos_base['produccion'])
+
+    resp = client.post(reverse('resolver_alerta', args=[alerta.id]))
+    assert resp.status_code == 302
+    alerta.refresh_from_db()
+    assert alerta.estado == 'RESUELTA'
+    assert alerta.resuelto_por == datos_base['produccion']
+    assert alerta.fecha_resolucion is not None
+    assert AuditoriaEstado.objects.filter(
+        accion='ALERTA_RESUELTA',
+        usuario=datos_base['produccion'],
+        orden=datos_base['orden_aprobada'],
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_cp20_foto_historica_rol_en_bitacora(datos_base):
+    """CP-20: Si un Vendedor asciende a Coordinador, sus eventos pasados conservan su rol histórico VENDEDOR."""
+    client = Client()
+    vendedor = datos_base['vendedor']
+    client.force_login(vendedor)
+
+    client.post(
+        reverse('crear_orden'),
+        {
+            'plantilla_id': datos_base['plantilla'].id,
+            'descripcion': 'Banderines Históricos',
+            'cantidad_unidades': 10,
+            'prioridad': 'NORMAL',
+        },
+    )
+    log_pasado = AuditoriaEstado.objects.filter(usuario=vendedor, accion='CREACION_ORDEN').first()
+    assert log_pasado is not None
+    assert log_pasado.rol_en_evento == 'VENDEDOR'
+
+    # Administrador asciende al vendedor a Coordinador (PRODUCCION)
+    client.force_login(datos_base['admin'])
+    client.post(
+        reverse('editar_usuario', args=[vendedor.id]),
+        {
+            'first_name': 'Juan',
+            'last_name': 'Ascendido',
+            'rol': 'PRODUCCION',
+            'area_especialidad': 'GENERAL',
+        },
+    )
+    vendedor.refresh_from_db()
+    log_pasado.refresh_from_db()
+    assert vendedor.rol == 'PRODUCCION'
+    assert log_pasado.rol_en_evento == 'VENDEDOR'
+
+
+@pytest.mark.django_db
+def test_cp21_gestion_insumos_editar_y_eliminar_controlado(datos_base):
+    """CP-21: Coordinador edita nombre erróneo; solo Admin elimina insumos sin alertas históricas."""
+    client = Client()
+    client.force_login(datos_base['produccion'])
+
+    client.post(reverse('crear_insumo'), {'nombre': 'Vinilo Erronio', 'categoria': 'Letreros'})
+    ins = Insumo.objects.get(nombre='Vinilo Erronio')
+
+    client.post(reverse('editar_insumo', args=[ins.id]), {'nombre': 'Vinilo Reflectante', 'categoria': 'Letreros'})
+    ins.refresh_from_db()
+    assert ins.nombre == 'Vinilo Reflectante'
+
+    # Coordinador no puede borrar insumos
+    assert client.post(reverse('eliminar_insumo', args=[ins.id])).status_code == 403
+
+    # Admin sí puede eliminar un insumo sin alertas históricas
+    client.force_login(datos_base['admin'])
+    client.post(reverse('eliminar_insumo', args=[ins.id]))
+    assert not Insumo.objects.filter(id=ins.id).exists()
+
+    # Admin NO puede eliminar un insumo que ya tiene alertas registradas
+    AlertaInsumo.objects.create(
+        insumo=datos_base['insumo'],
+        reportado_por=datos_base['operario'],
+        urgencia='MEDIA',
+    )
+    client.post(reverse('eliminar_insumo', args=[datos_base['insumo'].id]))
+    assert Insumo.objects.filter(id=datos_base['insumo'].id).exists()
+
+
+@pytest.mark.django_db
+def test_cp22_descarga_reporte_avance_pdf(datos_base):
+    """CP-22: Vendedor/Coordinador/Admin descargan reporte PDF limpio para cliente; Operario recibe 403."""
+    orden = datos_base['orden_aprobada']
+    client = Client()
+
+    client.force_login(datos_base['operario'])
+    assert client.get(reverse('descargar_avance_pdf', args=[orden.id])).status_code == 403
+
+    client.force_login(datos_base['vendedor'])
+    resp = client.get(reverse('descargar_avance_pdf', args=[orden.id]))
+    assert resp.status_code == 200
+    assert resp['Content-Type'] == 'application/pdf'
+    assert resp.content.startswith(b'%PDF')
+    assert b'op_test' not in resp.content

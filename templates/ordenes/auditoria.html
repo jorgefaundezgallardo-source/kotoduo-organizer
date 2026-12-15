@@ -8,7 +8,7 @@
   <div>
     <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Historial del Taller</h2>
     <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-      Registro permanente de cambios en pedidos, insumos y cuentas de equipo.
+      Registro permanente e inmutable de cambios en pedidos, insumos y equipo, conservando el rol histórico de cada evento.
     </p>
   </div>
 
@@ -62,7 +62,7 @@
             <th class="py-3 px-4">Fecha y hora</th>
             <th class="py-3 px-4">Evento</th>
             <th class="py-3 px-4">Pedido</th>
-            <th class="py-3 px-4">Responsable</th>
+            <th class="py-3 px-4">Responsable (rol en ese momento)</th>
             <th class="py-3 px-4">Detalle</th>
           </tr>
         </thead>
@@ -108,8 +108,11 @@
               <span class="text-xs text-slate-400">Sistema</span>
               {% endif %}
             </td>
-            <td class="py-3 px-4 whitespace-nowrap font-medium text-slate-800 dark:text-slate-200">
-              {{ log.usuario.username }}
+            <td class="py-3 px-4 whitespace-nowrap">
+              <p class="font-semibold text-slate-800 dark:text-slate-200">{{ log.usuario.username }}</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                {{ log.get_rol_en_evento_display|default:log.usuario.get_rol_display }}{% if log.area_en_evento and log.area_en_evento != 'GENERAL' %} · {{ log.get_area_en_evento_display }}{% endif %}
+              </p>
             </td>
             <td class="py-3 px-4 text-slate-600 dark:text-slate-300">
               {{ log.observacion }}

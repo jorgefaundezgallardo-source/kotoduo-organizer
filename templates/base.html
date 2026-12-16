@@ -461,7 +461,9 @@
         document.querySelectorAll('form[data-track-dirty="true"]').forEach((form) => {
           const id = form.id || ('f_' + Math.random().toString(36).slice(2));
           form.id = id;
-          const marcar = () => {
+          const marcar = (e) => {
+            if (!e.isTrusted || form.closest('.hidden')) return;
+            if (e.type === 'input' && document.activeElement !== e.target) return;
             formulariosModificados.add(id);
             activarGuardiaHistorial();
           };

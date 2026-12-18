@@ -556,11 +556,39 @@
     });
   }
 
+  function sincronizarSectorPorRol(formId) {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    const rolSelect = form.querySelector('select[name="rol"]');
+    const areaSelect = form.querySelector('select[name="area_especialidad"]');
+    if (!rolSelect || !areaSelect) return;
+
+    const esOperario = rolSelect.value === 'OPERARIO';
+    if (!esOperario) {
+      areaSelect.value = 'GENERAL';
+      areaSelect.classList.add('pointer-events-none', 'opacity-60');
+      areaSelect.tabIndex = -1;
+    } else {
+      areaSelect.classList.remove('pointer-events-none', 'opacity-60');
+      areaSelect.tabIndex = 0;
+    }
+  }
+
+  function vincularSectorAutomatico(formId) {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    const rolSelect = form.querySelector('select[name="rol"]');
+    if (!rolSelect) return;
+    rolSelect.addEventListener('change', () => sincronizarSectorPorRol(formId));
+    sincronizarSectorPorRol(formId);
+  }
+
   function abrirModalCrearUsuario() {
     const input = document.getElementById('id_nuevo_pass');
     const aviso = document.getElementById('aviso-crear-usuario');
     if (input) evaluarClaveEnVivo(input.value, 'checklist-crear-usuario');
     if (aviso) aviso.classList.add('hidden');
+    sincronizarSectorPorRol('form-crear-usuario');
     abrirModalEquipo('modal-crear-usuario');
   }
 
@@ -573,6 +601,7 @@
     document.getElementById('edit_rut').value = btn.dataset.rut || '';
     document.getElementById('edit_rol').value = btn.dataset.rol;
     document.getElementById('edit_area').value = btn.dataset.area;
+    sincronizarSectorPorRol('form-editar-usuario');
     abrirModalEquipo('modal-editar-usuario');
   }
 
@@ -590,6 +619,8 @@
 
   vincularValidadorClave('form-crear-usuario', 'id_nuevo_pass', 'checklist-crear-usuario', 'aviso-crear-usuario');
   vincularValidadorClave('form-clave-usuario', 'id_reset_pass', 'checklist-reset-clave', 'aviso-reset-clave');
+  vincularSectorAutomatico('form-crear-usuario');
+  vincularSectorAutomatico('form-editar-usuario');
 
   document.querySelectorAll('form[data-confirm]').forEach((form) => {
     form.addEventListener('submit', (e) => {

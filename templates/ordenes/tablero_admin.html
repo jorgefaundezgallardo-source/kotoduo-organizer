@@ -259,6 +259,7 @@
                 {% if orden.obtener_etapa_anterior and user.rol != 'OPERARIO' and user.rol != 'VENDEDOR' %}
                 <form method="post" action="{% url 'revertir_etapa' orden.id %}" data-confirm="¿Seguro que deseas devolver esta orden a la etapa anterior?" class="shrink-0">
                   {% csrf_token %}
+                  <input type="hidden" name="etapa_actual_id" value="{{ orden.etapa_actual_id }}" />
                   <button type="submit" title="Revertir etapa" class="py-2 px-2.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-xs font-semibold transition">
                     <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
                   </button>
@@ -266,6 +267,7 @@
                 {% endif %}
                 <form method="post" action="{% url 'avanzar_etapa' orden.id %}" data-confirm="¿Avanzar esta orden a su siguiente etapa productiva?" class="flex-1">
                   {% csrf_token %}
+                  <input type="hidden" name="etapa_actual_id" value="{{ orden.etapa_actual_id }}" />
                   <button type="submit" class="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
                     <span>Avanzar Etapa</span>
                     <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>

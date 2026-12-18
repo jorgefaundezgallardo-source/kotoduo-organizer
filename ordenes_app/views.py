@@ -1,3 +1,4 @@
+import hashlib
 import os
 from PIL import Image
 from fpdf import FPDF
@@ -45,7 +46,7 @@ ETIQUETAS_ACCION = {
 
 
 def _validar_archivo_diseno(archivo):
-    """Valida extensión, tamaño y contenido real (Pillow) contra archivos maliciosos."""
+    """Valida extensión, tamaño y firma binaria real (Pillow para imágenes y %PDF- para PDF)."""
     ext = os.path.splitext(archivo.name)[1].lower()
     if ext not in EXTENSIONES_PERMITIDAS:
         return 'Formato no permitido. Solo se aceptan imágenes JPG, PNG o archivos PDF.'
@@ -58,7 +59,22 @@ def _validar_archivo_diseno(archivo):
             archivo.seek(0)
         except Exception:
             return 'El archivo de imagen está dañado o no es una imagen válida.'
+    elif ext == '.pdf':
+        cabecera = archivo.read(5)
+        archivo.seek(0)
+        if cabecera != b'%PDF-':
+            return 'El archivo PDF no es válido o su contenido real no corresponde a un PDF.'
     return None
+
+
+def _calcular_sha256(archivo):
+    """Calcula huella SHA-256 del archivo sin alterar su puntero de lectura."""
+    hasher = hashlib.sha256()
+    archivo.seek(0)
+    for bloque in archivo.chunks():
+        hasher.update(bloque)
+    archivo.seek(0)
+    return hasher.hexdigest()
 
 
 def _limpiar_pdf(texto):
@@ -246,6 +262,7 @@ def crear_orden(request):
             observacion=f'Ingresada en espera ({plantilla.nombre_rubro} · {cantidad_unidades} u. · {prioridad}).',
         )
         if archivo:
+            huella = _calcular_sha256(archivo)
             ArchivoDiseno.objects.create(
                 orden=orden,
                 archivo=archivo,
@@ -253,6 +270,14 @@ def crear_orden(request):
                 version=1,
                 comentario='Diseño inicial',
                 subido_por=request.user,
+            )
+            AuditoriaEstado.objects.create(
+                orden=orden,
+                usuario=request.user,
+                etapa_origen=primera_etapa,
+                etapa_destino=primera_etapa,
+                accion='CARGA_DISENO',
+                observacion=f'Subió diseño v1: {archivo.name[:80]} [SHA-256: {huella}]',
             )
 
     messages.success(
@@ -430,26 +455,35 @@ def rechazar_diseno(request, orden_id):
 @rol_requerido(['OPERARIO', 'PRODUCCION', 'ADMIN'])
 @require_POST
 def avanzar_etapa(request, orden_id):
-    """HU-03 / REQ-F-03 / REQ-F-06: Avanza etapa validando diseño aprobado y creando log inmutable."""
-    orden = get_object_or_404(OrdenTrabajo, id=orden_id)
-
-    if orden.estado_general == 'ANULADA':
-        return HttpResponseForbidden('No se puede avanzar una orden anulada.')
-
-    if not orden.diseno_aprobado:
-        return HttpResponseForbidden('Bloqueado: no se puede avanzar sin la aprobación de diseño.')
-
-    if request.user.rol == 'OPERARIO' and orden.etapa_actual.nombre_area != request.user.area_especialidad:
-        return HttpResponseForbidden('Acceso denegado: esta orden no corresponde a tu área de especialidad.')
-
-    if orden.estado_general == 'TERMINADA':
-        messages.info(request, f'La orden {orden.codigo_orden} ya está terminada.')
-        return redirect('redireccion_rol')
-
-    etapa_anterior = orden.etapa_actual
-    siguiente_etapa = orden.obtener_siguiente_etapa()
+    """HU-03 / REQ-F-03 / REQ-F-06: Avanza etapa con control de concurrencia y log inmutable."""
+    etapa_esperada_raw = request.POST.get('etapa_actual_id', '').strip()
 
     with transaction.atomic():
+        orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), id=orden_id)
+
+        if orden.estado_general == 'ANULADA':
+            return HttpResponseForbidden('No se puede avanzar una orden anulada.')
+
+        if not orden.diseno_aprobado:
+            return HttpResponseForbidden('Bloqueado: no se puede avanzar sin la aprobación de diseño.')
+
+        if request.user.rol == 'OPERARIO' and orden.etapa_actual.nombre_area != request.user.area_especialidad:
+            return HttpResponseForbidden('Acceso denegado: esta orden no corresponde a tu área de especialidad.')
+
+        if orden.estado_general == 'TERMINADA':
+            messages.info(request, f'La orden {orden.codigo_orden} ya está terminada.')
+            return redirect('redireccion_rol')
+
+        if etapa_esperada_raw and str(orden.etapa_actual_id) != etapa_esperada_raw:
+            messages.warning(
+                request,
+                f'La orden {orden.codigo_orden} ya fue actualizada por otro integrante. Revisa su etapa actual.',
+            )
+            return redirect('redireccion_rol')
+
+        etapa_anterior = orden.etapa_actual
+        siguiente_etapa = orden.obtener_siguiente_etapa()
+
         if siguiente_etapa:
             orden.etapa_actual = siguiente_etapa
             orden.estado_general = 'EN_PROCESO'
@@ -482,23 +516,32 @@ def avanzar_etapa(request, orden_id):
 @rol_requerido(['ADMIN', 'PRODUCCION'])
 @require_POST
 def revertir_etapa(request, orden_id):
-    """Administración o Coordinación pueden revertir una orden a su etapa anterior."""
-    orden = get_object_or_404(OrdenTrabajo, id=orden_id)
-    if orden.estado_general == 'ANULADA':
-        messages.error(request, 'No se puede revertir una orden anulada.')
-        return redirect('tablero_admin')
+    """Administración o Coordinación pueden revertir una orden con control de concurrencia."""
+    etapa_esperada_raw = request.POST.get('etapa_actual_id', '').strip()
 
-    etapa_anterior = Etapa.objects.filter(
-        plantilla=orden.plantilla,
-        orden_secuencia__lt=orden.etapa_actual.orden_secuencia,
-    ).order_by('-orden_secuencia').first()
-
-    if not etapa_anterior:
-        messages.warning(request, 'La orden ya se encuentra en su primera etapa.')
-        return redirect('tablero_admin')
-
-    etapa_origen = orden.etapa_actual
     with transaction.atomic():
+        orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), id=orden_id)
+        if orden.estado_general == 'ANULADA':
+            messages.error(request, 'No se puede revertir una orden anulada.')
+            return redirect('tablero_admin')
+
+        if etapa_esperada_raw and str(orden.etapa_actual_id) != etapa_esperada_raw:
+            messages.warning(
+                request,
+                f'La orden {orden.codigo_orden} ya cambió de etapa por otra acción reciente. Revisa el tablero actualizado.',
+            )
+            return redirect('tablero_admin')
+
+        etapa_anterior = Etapa.objects.filter(
+            plantilla=orden.plantilla,
+            orden_secuencia__lt=orden.etapa_actual.orden_secuencia,
+        ).order_by('-orden_secuencia').first()
+
+        if not etapa_anterior:
+            messages.warning(request, 'La orden ya se encuentra en su primera etapa.')
+            return redirect('tablero_admin')
+
+        etapa_origen = orden.etapa_actual
         orden.etapa_actual = etapa_anterior
         orden.estado_general = 'EN_PROCESO'
         orden.save()
@@ -534,6 +577,7 @@ def subir_archivo_diseno(request, orden_id):
 
     ultima_version = orden.archivos_diseno.aggregate(max_v=Max('version'))['max_v'] or 0
     nueva_version = ultima_version + 1
+    huella = _calcular_sha256(archivo)
     with transaction.atomic():
         ArchivoDiseno.objects.create(
             orden=orden,
@@ -549,7 +593,7 @@ def subir_archivo_diseno(request, orden_id):
             etapa_origen=orden.etapa_actual,
             etapa_destino=orden.etapa_actual,
             accion='CARGA_DISENO',
-            observacion=f'Subió diseño v{nueva_version}: {archivo.name}',
+            observacion=f'Subió diseño v{nueva_version}: {archivo.name[:80]} [SHA-256: {huella}]',
         )
 
     messages.success(request, f'Archivo versión v{nueva_version} cargado correctamente.')

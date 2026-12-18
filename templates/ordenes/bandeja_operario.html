@@ -130,6 +130,7 @@
 
         <form method="post" action="{% url 'avanzar_etapa' orden.id %}" data-confirm="¿Confirmas que terminaste tu etapa en esta orden para derivarla?">
           {% csrf_token %}
+          <input type="hidden" name="etapa_actual_id" value="{{ orden.etapa_actual_id }}" />
           <button
             type="submit"
             class="touch-btn w-full px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-sm font-bold shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition"

@@ -5,34 +5,36 @@ django: version: 5.2.19, settings: kotoduo_core.test_settings (from ini)
 rootdir: C:\Users\i7suw\Documents\proyecto integrado\kotoduo-organizer
 configfile: pytest.ini
 plugins: locust-2.47.0, django-4.14.0
-collecting ... collected 21 items
+collecting ... collected 23 items
 
 ordenes_app/tests.py::test_cp01_autenticacion_y_redireccion_rol PASSED   [  4%]
-ordenes_app/tests.py::test_cp02_contrasena_cifrada_argon2 PASSED         [  9%]
-ordenes_app/tests.py::test_cp03_bloqueo_avance_sin_aprobacion_diseno PASSED [ 14%]
-ordenes_app/tests.py::test_cp04_avance_exitoso_y_registro_auditoria PASSED [ 19%]
-ordenes_app/tests.py::test_cp05_vendedor_no_puede_aprobar_diseno PASSED  [ 23%]
-ordenes_app/tests.py::test_cp07_inmutabilidad_bitacora_y_acceso_restringido PASSED [ 28%]
-ordenes_app/tests.py::test_cp08_validacion_archivos_diseno_y_rechazo_malicioso PASSED [ 33%]
-ordenes_app/tests.py::test_cp09_proteccion_csrf_y_sql_injection PASSED   [ 38%]
-ordenes_app/tests.py::test_cp10_bloqueo_fuerza_bruta_axes_y_alerta_insumo PASSED [ 42%]
-ordenes_app/tests.py::test_cp11_bloqueo_montos_y_datos_sensibles_al_crear_orden PASSED [ 47%]
-ordenes_app/tests.py::test_cp12_correccion_diseno_y_anulacion_con_auditoria PASSED [ 52%]
-ordenes_app/tests.py::test_cp13_prevencion_alertas_duplicadas_y_catalogo_insumos PASSED [ 57%]
-ordenes_app/tests.py::test_cp14_traspaso_admin_revocacion_y_cambio_clave_propia PASSED [ 61%]
-ordenes_app/tests.py::test_cp15_importacion_csv_y_api_pulso_estado PASSED [ 66%]
-ordenes_app/tests.py::test_cp16_filtros_en_historial_auditoria PASSED    [ 71%]
-ordenes_app/tests.py::test_cp17_creacion_orden_desde_plantilla_por_vendedor PASSED [ 76%]
-ordenes_app/tests.py::test_cp18_reversion_etapa_por_coordinador_con_auditoria PASSED [ 80%]
-ordenes_app/tests.py::test_cp19_resolucion_alerta_insumo_con_trazabilidad PASSED [ 85%]
-ordenes_app/tests.py::test_cp20_foto_historica_rol_en_bitacora PASSED    [ 90%]
-ordenes_app/tests.py::test_cp21_gestion_insumos_editar_y_eliminar_controlado PASSED [ 95%]
-ordenes_app/tests.py::test_cp22_descarga_reporte_avance_pdf PASSED       [100%]
+ordenes_app/tests.py::test_cp02_contrasena_cifrada_argon2 PASSED         [  8%]
+ordenes_app/tests.py::test_cp03_bloqueo_avance_sin_aprobacion_diseno PASSED [ 13%]
+ordenes_app/tests.py::test_cp04_avance_exitoso_y_registro_auditoria PASSED [ 17%]
+ordenes_app/tests.py::test_cp05_vendedor_no_puede_aprobar_diseno PASSED  [ 21%]
+ordenes_app/tests.py::test_cp07_inmutabilidad_bitacora_y_acceso_restringido PASSED [ 26%]
+ordenes_app/tests.py::test_cp08_validacion_archivos_diseno_y_rechazo_malicioso PASSED [ 30%]
+ordenes_app/tests.py::test_cp09_proteccion_csrf_y_sql_injection PASSED   [ 34%]
+ordenes_app/tests.py::test_cp10_bloqueo_fuerza_bruta_axes_y_alerta_insumo PASSED [ 39%]
+ordenes_app/tests.py::test_cp11_bloqueo_montos_y_datos_sensibles_al_crear_orden PASSED [ 43%]
+ordenes_app/tests.py::test_cp12_correccion_diseno_y_anulacion_con_auditoria PASSED [ 47%]
+ordenes_app/tests.py::test_cp13_prevencion_alertas_duplicadas_y_catalogo_insumos PASSED [ 52%]
+ordenes_app/tests.py::test_cp14_traspaso_admin_revocacion_y_cambio_clave_propia PASSED [ 56%]
+ordenes_app/tests.py::test_cp15_importacion_csv_y_api_pulso_estado PASSED [ 60%]
+ordenes_app/tests.py::test_cp16_filtros_en_historial_auditoria PASSED    [ 65%]
+ordenes_app/tests.py::test_cp17_creacion_orden_desde_plantilla_por_vendedor PASSED [ 69%]
+ordenes_app/tests.py::test_cp18_reversion_etapa_por_coordinador_con_auditoria PASSED [ 73%]
+ordenes_app/tests.py::test_cp19_resolucion_alerta_insumo_con_trazabilidad PASSED [ 78%]
+ordenes_app/tests.py::test_cp20_foto_historica_rol_en_bitacora PASSED    [ 82%]
+ordenes_app/tests.py::test_cp21_gestion_insumos_editar_y_eliminar_controlado PASSED [ 86%]
+ordenes_app/tests.py::test_cp22_descarga_reporte_avance_pdf PASSED       [ 91%]
+ordenes_app/tests.py::test_cp23_control_concurrencia_avanzar_y_revertir PASSED [ 95%]
+ordenes_app/tests.py::test_cp24_validacion_binaria_pdf_y_huella_sha256 PASSED [100%]
 
 ============================== warnings summary ===============================
-ordenes_app/tests.py: 20 warnings
+ordenes_app/tests.py: 22 warnings
   C:\Users\i7suw\Documents\proyecto integrado\kotoduo-organizer\venv\Lib\site-packages\django\core\handlers\base.py:61: UserWarning: No directory at: C:\Users\i7suw\Documents\proyecto integrado\kotoduo-organizer\staticfiles\
     mw_instance = middleware(adapted_handler)
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-====================== 21 passed, 20 warnings in 14.51s =======================
+======================= 23 passed, 22 warnings in 8.47s =======================

@@ -1,3 +1,4 @@
+import hashlib
 from io import BytesIO
 import pytest
 from PIL import Image
@@ -595,3 +596,52 @@ def test_cp22_descarga_reporte_avance_pdf(datos_base):
     assert resp['Content-Type'] == 'application/pdf'
     assert resp.content.startswith(b'%PDF')
     assert b'op_test' not in resp.content
+
+@pytest.mark.django_db
+def test_cp23_control_concurrencia_avanzar_y_revertir(datos_base):
+    """CP-23: Bloquea doble avance o reversión con etapa desactualizada por acciones simultáneas."""
+    client = Client()
+    orden = datos_base['orden_aprobada']
+    etapa1 = datos_base['etapa1']
+    etapa2 = datos_base['etapa2']
+
+    # Primer operario avanza normalmente desde etapa1 a etapa2
+    client.force_login(datos_base['operario'])
+    client.post(reverse('avanzar_etapa', args=[orden.id]), {'etapa_actual_id': str(etapa1.id)})
+    orden.refresh_from_db()
+    assert orden.etapa_actual == etapa2
+
+    # Segundo intento concurrente llega tarde enviando aún etapa1: no debe finalizar la orden
+    client.force_login(datos_base['produccion'])
+    client.post(reverse('avanzar_etapa', args=[orden.id]), {'etapa_actual_id': str(etapa1.id)})
+    orden.refresh_from_db()
+    assert orden.etapa_actual == etapa2
+    assert orden.estado_general == 'EN_PROCESO'
+    assert not AuditoriaEstado.objects.filter(orden=orden, accion='FINALIZACION_ORDEN').exists()
+
+    # Intento de reversión con etapa desactualizada tampoco debe moverla
+    client.post(reverse('revertir_etapa', args=[orden.id]), {'etapa_actual_id': str(etapa1.id)})
+    orden.refresh_from_db()
+    assert orden.etapa_actual == etapa2
+    assert not AuditoriaEstado.objects.filter(orden=orden, accion='REVERSION_ETAPA').exists()
+
+@pytest.mark.django_db
+def test_cp24_validacion_binaria_pdf_y_huella_sha256(datos_base):
+    """CP-24: Rechaza archivos renombrados a .pdf sin firma %PDF- y guarda SHA-256 en bitácora."""
+    client = Client()
+    client.force_login(datos_base['admin'])
+    orden = datos_base['orden_aprobada']
+
+    pdf_falso = SimpleUploadedFile('malware.pdf', b'MZ-ejecutable-falso', content_type='application/pdf')
+    client.post(reverse('subir_archivo_diseno', args=[orden.id]), {'archivo_diseno': pdf_falso})
+    assert ArchivoDiseno.objects.filter(orden=orden).count() == 0
+
+    contenido_pdf = b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'
+    huella_esperada = hashlib.sha256(contenido_pdf).hexdigest()
+    pdf_valido = SimpleUploadedFile('ficha_tecnica.pdf', contenido_pdf, content_type='application/pdf')
+    client.post(reverse('subir_archivo_diseno', args=[orden.id]), {'archivo_diseno': pdf_valido})
+
+    assert ArchivoDiseno.objects.filter(orden=orden, version=1).exists()
+    log = AuditoriaEstado.objects.filter(orden=orden, accion='CARGA_DISENO').first()
+    assert log is not None
+    assert huella_esperada in log.observacion

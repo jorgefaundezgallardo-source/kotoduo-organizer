@@ -135,13 +135,15 @@ def mi_perfil(request):
 
 @rol_requerido(['ADMIN'])
 def gestionar_usuarios(request):
-    """Panel Equipo: crear, editar rol/sector, desactivar, restablecer claves o importar CSV."""
+    """Panel Equipo: separa equipo activo y ex-integrantes desvinculados."""
     usuarios = Usuario.objects.all().order_by('rol', 'username')
     return render(
         request,
         'usuarios/gestion_usuarios.html',
         {
             'usuarios': usuarios,
+            'usuarios_activos': usuarios.filter(is_active=True),
+            'usuarios_inactivos': usuarios.filter(is_active=False),
             'roles': Usuario.ROL_CHOICES,
             'areas': Usuario.AREA_CHOICES,
         },
@@ -247,11 +249,11 @@ def editar_usuario(request, user_id):
 def alternar_estado_usuario(request, user_id):
     usuario = get_object_or_404(Usuario, id=user_id)
     if usuario == request.user:
-        messages.error(request, 'No puedes desactivar tu propia cuenta de Administrador.')
+        messages.error(request, 'No puedes desvincular tu propia cuenta de Administrador.')
     else:
         usuario.is_active = not usuario.is_active
         usuario.save()
-        estado = 'activada' if usuario.is_active else 'desactivada'
+        estado = 'reactivada' if usuario.is_active else 'desvinculada'
         _registrar_evento_equipo(
             request.user,
             'ESTADO_USUARIO',
@@ -259,7 +261,6 @@ def alternar_estado_usuario(request, user_id):
         )
         messages.success(request, f'Cuenta {usuario.username} {estado} correctamente.')
     return redirect('gestionar_usuarios')
-
 
 @rol_requerido(['ADMIN'])
 @require_POST

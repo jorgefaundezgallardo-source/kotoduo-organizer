@@ -165,6 +165,7 @@
         {% if user.rol == 'ADMIN' or user.rol == 'PRODUCCION' or user.rol == 'OPERARIO' and orden.etapa_actual.nombre_area == user.area_especialidad %}
         <form method="post" action="{% url 'avanzar_etapa' orden.id %}" data-confirm="¿Avanzar esta orden a su siguiente etapa?">
           {% csrf_token %}
+          <input type="hidden" name="etapa_actual_id" value="{{ orden.etapa_actual_id }}" />
           <button type="submit" class="touch-btn px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold inline-flex items-center gap-2 transition">
             <span>Avanzar Etapa</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
@@ -176,6 +177,7 @@
       {% if orden.obtener_etapa_anterior and user.rol != 'OPERARIO' and user.rol != 'VENDEDOR' %}
       <form method="post" action="{% url 'revertir_etapa' orden.id %}" data-confirm="¿Devolver esta orden a la etapa anterior?">
         {% csrf_token %}
+        <input type="hidden" name="etapa_actual_id" value="{{ orden.etapa_actual_id }}" />
         <button type="submit" class="touch-btn px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold inline-flex items-center gap-2 transition">
           <i data-lucide="undo-2" class="w-4 h-4"></i>
           <span>Revertir Etapa</span>

@@ -1,5 +1,6 @@
 import hashlib
 import os
+import uuid
 from PIL import Image
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
@@ -238,10 +239,8 @@ def crear_orden(request):
             return redirect(destino)
 
     with transaction.atomic():
-        ultimo_id = OrdenTrabajo.objects.aggregate(max_id=Max('id'))['max_id'] or 1000
-        codigo = f'KOT-{ultimo_id + 1}'
         orden = OrdenTrabajo.objects.create(
-            codigo_orden=codigo,
+            codigo_orden=f'TMP-{uuid.uuid4().hex[:12]}',
             descripcion=descripcion,
             especificaciones=especificaciones,
             cantidad_unidades=cantidad_unidades,
@@ -253,6 +252,14 @@ def crear_orden(request):
             diseno_aprobado=False,
             creado_por=request.user,
         )
+        numero = 1000 + orden.id
+        codigo = f'KOT-{numero}'
+        while OrdenTrabajo.objects.filter(codigo_orden=codigo).exists():
+            numero += 1
+            codigo = f'KOT-{numero}'
+        orden.codigo_orden = codigo
+        orden.save(update_fields=['codigo_orden'])
+
         AuditoriaEstado.objects.create(
             orden=orden,
             usuario=request.user,
@@ -397,7 +404,7 @@ def aprobar_diseno(request, orden_id):
         orden.aprobado_por = request.user
         orden.fecha_aprobacion = timezone.now()
         if orden.estado_general == 'PENDIENTE':
-            orden.estado_general = 'EN_PROCESO'
+            orden.estado_general = 'EN_PROCESO' if orden.diseno_aprobado else 'PENDIENTE'
         orden.save()
 
         AuditoriaEstado.objects.create(
@@ -543,7 +550,7 @@ def revertir_etapa(request, orden_id):
 
         etapa_origen = orden.etapa_actual
         orden.etapa_actual = etapa_anterior
-        orden.estado_general = 'EN_PROCESO'
+        orden.estado_general = 'EN_PROCESO' if orden.diseno_aprobado else 'PENDIENTE'
         orden.save()
         AuditoriaEstado.objects.create(
             orden=orden,
@@ -563,6 +570,10 @@ def revertir_etapa(request, orden_id):
 def subir_archivo_diseno(request, orden_id):
     """Sube una nueva versión numerada (v1, v2...) de un archivo de diseño."""
     orden = get_object_or_404(OrdenTrabajo, id=orden_id)
+    if orden.estado_general in ('TERMINADA', 'ANULADA'):
+        messages.error(request, 'No se pueden subir archivos de diseño a una orden terminada o anulada.')
+        return redirect('detalle_orden', orden_id=orden.id)
+
     archivo = request.FILES.get('archivo_diseno')
     comentario = request.POST.get('comentario', '').strip()[:200]
 
@@ -570,17 +581,24 @@ def subir_archivo_diseno(request, orden_id):
         messages.error(request, 'Debes seleccionar un archivo JPG, PNG o PDF.')
         return redirect('detalle_orden', orden_id=orden.id)
 
+    try:
+        validar_texto_sin_datos_sensibles(comentario)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect('detalle_orden', orden_id=orden.id)
+
     error = _validar_archivo_diseno(archivo)
     if error:
         messages.error(request, error)
         return redirect('detalle_orden', orden_id=orden.id)
 
-    ultima_version = orden.archivos_diseno.aggregate(max_v=Max('version'))['max_v'] or 0
-    nueva_version = ultima_version + 1
     huella = _calcular_sha256(archivo)
     with transaction.atomic():
+        orden_bloqueada = OrdenTrabajo.objects.select_for_update().get(id=orden.id)
+        ultima_version = orden_bloqueada.archivos_diseno.aggregate(max_v=Max('version'))['max_v'] or 0
+        nueva_version = ultima_version + 1
         ArchivoDiseno.objects.create(
-            orden=orden,
+            orden=orden_bloqueada,
             archivo=archivo,
             nombre_original=archivo.name,
             version=nueva_version,
@@ -588,10 +606,10 @@ def subir_archivo_diseno(request, orden_id):
             subido_por=request.user,
         )
         AuditoriaEstado.objects.create(
-            orden=orden,
+            orden=orden_bloqueada,
             usuario=request.user,
-            etapa_origen=orden.etapa_actual,
-            etapa_destino=orden.etapa_actual,
+            etapa_origen=orden_bloqueada.etapa_actual,
+            etapa_destino=orden_bloqueada.etapa_actual,
             accion='CARGA_DISENO',
             observacion=f'Subió diseño v{nueva_version}: {archivo.name[:80]} [SHA-256: {huella}]',
         )

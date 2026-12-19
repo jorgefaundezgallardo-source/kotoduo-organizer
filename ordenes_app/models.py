@@ -136,12 +136,16 @@ class OrdenTrabajo(models.Model):
     def porcentaje_avance(self):
         if self.estado_general == 'TERMINADA':
             return 100
-        if self.estado_general == 'ANULADA':
+        if self.estado_general == 'ANULADA' or not self.diseno_aprobado:
             return 0
-        total = self.plantilla.etapas.count()
+        etapas = list(self.plantilla.etapas.all())
+        total = len(etapas)
         if total == 0:
             return 0
-        return int((self.etapa_actual.orden_secuencia / total) * 100)
+        completadas = sum(
+            1 for e in etapas if e.orden_secuencia < self.etapa_actual.orden_secuencia
+        )
+        return int((completadas / total) * 100)
 
     def __str__(self):
         return f"#{self.codigo_orden} - {self.descripcion}"

@@ -645,3 +645,56 @@ def test_cp24_validacion_binaria_pdf_y_huella_sha256(datos_base):
     log = AuditoriaEstado.objects.filter(orden=orden, accion='CARGA_DISENO').first()
     assert log is not None
     assert huella_esperada in log.observacion
+
+@pytest.mark.django_db
+def test_cp25_retoques_qa_avance_codigo_y_subida_cerrada(datos_base):
+    """CP-25: Valida avance real por etapas cerradas, código KOT-1XXX, reversión pendiente y bloqueo en órdenes cerradas."""
+    client = Client()
+    orden = datos_base['orden_aprobada']
+    assert datos_base['orden_bloqueada'].porcentaje_avance() == 0
+    assert orden.porcentaje_avance() == 0
+
+    # Avanza a etapa 2 de 2 -> 50% (nunca 100% antes de finalizar)
+    client.force_login(datos_base['operario'])
+    client.post(reverse('avanzar_etapa', args=[orden.id]))
+    orden.refresh_from_db()
+    assert orden.porcentaje_avance() == 50
+
+    # Si se solicita corrección en etapa 2 y se revierte a etapa 1, mantiene estado PENDIENTE
+    client.force_login(datos_base['produccion'])
+    client.post(reverse('rechazar_diseno', args=[orden.id]), {'observacion_diseno': 'Corregir color de logo'})
+    client.post(reverse('revertir_etapa', args=[orden.id]))
+    orden.refresh_from_db()
+    assert orden.etapa_actual == datos_base['etapa1']
+    assert orden.diseno_aprobado is False
+    assert orden.estado_general == 'PENDIENTE'
+
+    # Código generado automáticamente mantiene formato KOT-1XXX
+    client.force_login(datos_base['admin'])
+    client.post(
+        reverse('crear_orden'),
+        {
+            'plantilla_id': datos_base['plantilla'].id,
+            'descripcion': 'Polerones Taller QA',
+            'cantidad_unidades': 15,
+            'prioridad': 'NORMAL',
+        },
+    )
+    nueva = OrdenTrabajo.objects.get(descripcion='Polerones Taller QA')
+    assert nueva.codigo_orden.startswith('KOT-1')
+
+    # Bloquea datos sensibles en comentario y subidas en órdenes cerradas
+    pdf_valido = SimpleUploadedFile('ok.pdf', b'%PDF-1.4\n%%EOF', content_type='application/pdf')
+    client.post(
+        reverse('subir_archivo_diseno', args=[nueva.id]),
+        {'archivo_diseno': pdf_valido, 'comentario': 'Cobrar $25.000 al entregar'},
+    )
+    assert ArchivoDiseno.objects.filter(orden=nueva).count() == 0
+
+    nueva.estado_general = 'TERMINADA'
+    nueva.save()
+    assert nueva.porcentaje_avance() == 100
+
+    pdf_valido_2 = SimpleUploadedFile('ok2.pdf', b'%PDF-1.4\n%%EOF', content_type='application/pdf')
+    client.post(reverse('subir_archivo_diseno', args=[nueva.id]), {'archivo_diseno': pdf_valido_2})
+    assert ArchivoDiseno.objects.filter(orden=nueva).count() == 0

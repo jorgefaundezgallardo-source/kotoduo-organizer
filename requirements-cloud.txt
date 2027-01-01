@@ -9,7 +9,7 @@ fpdf2==2.9.0
 pillow==13.0.0
 pycparser==3.12
 PyMySQL==1.2.4
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 sqlparse==0.6.1
 tzdata==2026.6
 whitenoise==6.12.0
